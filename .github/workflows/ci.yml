@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build & test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt
+        if: runner.os != 'Windows'
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test -race
+        run: go test -race ./...
+
+      - name: build
+        run: go build ./...
+
+  lint:
+    name: golangci-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v6
+        with:
+          version: v2
+
+  contract:
+    name: Skills & schema contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Every embedded skill has a valid SKILL.md frontmatter
+        run: |
+          for d in skills/*/; do
+            f="$d/SKILL.md"
+            test -f "$f" || { echo "missing $f"; exit 1; }
+            head -1 "$f" | grep -q '^---$' || { echo "$f: missing frontmatter"; exit 1; }
+            grep -q '^name:' "$f" || { echo "$f: missing name"; exit 1; }
+            grep -q '^description:' "$f" || { echo "$f: missing description"; exit 1; }
+          done
+      - name: Every catalog spec declares full SafetySpec
+        run: go test ./internal/catalog/ ./cmd/ -run 'Safety|Schema' -count=1
