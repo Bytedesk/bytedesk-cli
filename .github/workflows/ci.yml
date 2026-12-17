@@ -44,9 +44,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - uses: golangci/golangci-lint-action@v6
+      - uses: golangci/golangci-lint-action@v7
         with:
-          version: v2
+          # The action requires v1.2 or v1.2.3 — a bare "v2" is rejected.
+          version: v2.16
 
   contract:
     name: Skills & schema contract
