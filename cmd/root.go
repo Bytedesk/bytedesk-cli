@@ -55,6 +55,14 @@ func NewRoot() *cobra.Command {
 	root.PersistentFlags().BoolVar(&g.AllowInsecure, "allow-insecure-loopback", false, "allow http:// for loopback hosts (local development)")
 	root.PersistentFlags().BoolVar(&g.Yes, "yes", false, "confirm a user_required high-risk operation")
 	root.PersistentFlags().IntVar(&g.TimeoutSec, "timeout", 60, "per-request timeout in seconds")
+	// Validate --format before any command runs: an unsupported value must be
+	// a typed validation error (exit 2), never a silent fallback to JSON.
+	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		if _, err := output.ParseFormat(g.Format); err != nil {
+			return err
+		}
+		return nil
+	}
 
 	root.AddCommand(
 		auth.NewCommand(),
