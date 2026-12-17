@@ -80,6 +80,9 @@ var (
 		Method:    "GET",
 		Endpoint:  "/api/v1/queue/agent/stats",
 		AvoidWhen: "You need the list of waiting visitors; use queue queuing",
+		// The endpoint takes @RequestParam agentUid; the CLI resolves the
+		// current user from /user/profile (a read, disclosed in dry-run).
+		NeedsCurrentUser: true,
 	}
 	queueQueuingSpec = cmdutil.ReadSpec{
 		Path:     "queue.queuing",
@@ -283,14 +286,25 @@ func NewQueueCommand() *cobra.Command {
 			return queueListSpec.Run(cmd.Context(), cmd.OutOrStdout(), nil)
 		},
 	}
+	var statsAgent string
 	stats := &cobra.Command{
-		Use:   "stats",
+		Use:   "stats [--agent <uid>]",
 		Short: queueStatsSpec.Summary,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return queueStatsSpec.Run(cmd.Context(), cmd.OutOrStdout(), nil)
+			return queueStatsSpec.Run(cmd.Context(), cmd.OutOrStdout(), func(ctx context.Context, f *cmdutil.Factory) (url.Values, error) {
+				agent := statsAgent
+				if agent == "" {
+					var err error
+					if agent, err = f.CurrentUserID(ctx); err != nil {
+						return nil, err
+					}
+				}
+				return url.Values{"agentUid": {agent}}, nil
+			})
 		},
 	}
+	stats.Flags().StringVar(&statsAgent, "agent", "", "agent uid (default: current user)")
 	queuing := &cobra.Command{
 		Use:   "queuing",
 		Short: queueQueuingSpec.Summary,

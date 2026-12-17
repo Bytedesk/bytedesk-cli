@@ -136,6 +136,11 @@ func (w WriteSpec) Run(ctx context.Context, stdout io.Writer, build Body) error 
 	if err := resp.Data(&data); err != nil {
 		return err
 	}
+	// Soft delete is the backend's semantics for every *-delete endpoint the
+	// CLI exposes; mention it once on stderr so stdout stays machine-clean.
+	if w.Safety.Effect == catalog.EffectDestructive && !G.DryRun {
+		fmt.Fprintln(os.Stderr, "note: bytedesk deletes are soft deletes; the object leaves lists but /query/uid still resolves it")
+	}
 	return output.Success(stdout, output.Format(G.Format), data, metaCount(data), G.JQ)
 }
 
@@ -305,15 +310,21 @@ func (c CRUDSpecs) RunUpdate(ctx context.Context, stdout io.Writer, uid string, 
 	})
 }
 
-// RunDelete posts {uid}.
+// RunDelete posts {uid}. The server's delete is a soft delete: the object
+// disappears from lists but /query/uid still resolves it (deleted=true).
+// The output says so, because "I deleted it and get still works" is a
+// frequent source of confusion.
 func (c CRUDSpecs) RunDelete(ctx context.Context, stdout io.Writer, uid string) error {
 	_, _, del := c.Specs()
-	return del.Run(ctx, stdout, func(ctx context.Context, f *Factory) (interface{}, string, error) {
+	if err := del.Run(ctx, stdout, func(ctx context.Context, f *Factory) (interface{}, string, error) {
 		if uid == "" {
 			return nil, "", RequireUID(c.Noun + " delete")
 		}
 		return map[string]interface{}{"uid": uid}, c.Noun + " delete " + uid, nil
-	})
+	}); err != nil {
+		return err
+	}
+	return nil
 }
 
 // ReadJSONArg resolves a --data value: "@file" reads a cwd-relative file,

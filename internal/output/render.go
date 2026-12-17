@@ -125,8 +125,11 @@ func applyJQ(data interface{}, program string) (interface{}, error) {
 		}
 		results = append(results, v)
 	}
+	// Zero results (e.g. a `select()` that matched nothing) is a valid,
+	// non-error outcome: render it as an empty list so callers get exit 0
+	// and "No data", matching how an empty page renders.
 	if len(results) == 0 {
-		return nil, errs.NewInternal("jq produced no output")
+		return []interface{}{}, nil
 	}
 	if len(results) == 1 {
 		return results[0], nil

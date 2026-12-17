@@ -137,9 +137,19 @@ See [errs/ERROR_CONTRACT.md](./errs/ERROR_CONTRACT.md) for the full taxonomy.
 
 `--format json|pretty|table|ndjson|csv` · `--jq <expr>` · `--profile <name>` ·
 `--dry-run` · `--page-all` · `--page-limit N` · `--page-delay ms` ·
-`--allow-insecure-loopback` · `--yes`
+`--allow-insecure-loopback` · `--yes` · `--timeout <sec>` (default 60)
 
 Global flags go **before** the domain command: `bytedesk --format table schema`.
+
+`--jq` emits the projected value itself — `bytedesk thread list --jq '.[0].uid'`
+prints a bare uid you can pipe. Commands whose endpoint needs the current user
+or organization (`ticket stats`, `ticket actions`, `queue stats`, writes
+without `--to`) resolve it from `/user/profile` once per process; dry-run
+discloses that read as `discoveryRequests`.
+
+**Deletes are soft deletes** on the server: the object leaves lists but
+`query/uid` still resolves it. The CLI prints a one-line note on stderr after a
+delete so this is not mistaken for a failed delete.
 
 ## Security model
 

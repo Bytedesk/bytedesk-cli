@@ -428,38 +428,47 @@ func discoverCloseAction(ctx context.Context, f *cmdutil.Factory, uid string) (k
 	if err != nil {
 		return "", "", false, err
 	}
-	var task struct {
-		Actionable bool `json:"actionable"`
-		Actions    []struct {
-			Key    string `json:"key"`
-			Label  string `json:"label"`
-			Type   string `json:"type"`
-			Danger bool   `json:"danger"`
-		} `json:"actions"`
-	}
-	if err := resp.Data(&task); err != nil {
-		return "", "", false, err
-	}
-	var force *struct {
+	// The server returns a LIST of tasks (a ticket may have several active
+	// Flowable tasks); each task carries its own actionable flag and actions.
+	type action struct {
 		Key    string `json:"key"`
 		Label  string `json:"label"`
 		Type   string `json:"type"`
 		Danger bool   `json:"danger"`
 	}
-	for i := range task.Actions {
-		a := task.Actions[i]
-		switch a.Type {
-		case "close":
-			return a.Key, a.Label, false, nil
-		case "forceClose":
-			force = &task.Actions[i]
+	type task struct {
+		TaskName   string   `json:"taskName"`
+		Actionable bool     `json:"actionable"`
+		Actions    []action `json:"actions"`
+	}
+	var tasks []task
+	if err := resp.Data(&tasks); err != nil {
+		return "", "", false, err
+	}
+	var force *action
+	actionable := false
+	for ti := range tasks {
+		if tasks[ti].Actionable {
+			actionable = true
+		}
+		for i := range tasks[ti].Actions {
+			a := &tasks[ti].Actions[i]
+			switch a.Type {
+			case "close":
+				return a.Key, a.Label, false, nil
+			case "forceClose":
+				force = a
+			}
 		}
 	}
 	if force != nil {
 		return force.Key, force.Label, true, nil
 	}
-	if !task.Actionable {
-		return "", "", false, errs.NewAuthorization(errs.SubtypePermissionDenied, "the current task is not actionable for you; the ticket cannot be closed from here").WithHint("run `bytedesk ticket actions --uid " + uid + "`")
+	if len(tasks) == 0 {
+		return "", "", false, errs.NewValidation(errs.SubtypeInvalidArgument, "action", "this ticket has no active workflow task; nothing to close").WithHint("run `bytedesk ticket actions --uid " + uid + "`")
 	}
-	return "", "", false, errs.NewValidation(errs.SubtypeInvalidArgument, "action", "no close/forceClose action is available on this ticket's current task").WithHint("run `bytedesk ticket actions --uid " + uid + "` to see what is available")
+	if !actionable {
+		return "", "", false, errs.NewAuthorization(errs.SubtypePermissionDenied, "no active task is actionable for you; the ticket cannot be closed from here").WithHint("run `bytedesk ticket actions --uid " + uid + "`")
+	}
+	return "", "", false, errs.NewValidation(errs.SubtypeInvalidArgument, "action", "no close/forceClose action is available on this ticket's active tasks").WithHint("run `bytedesk ticket actions --uid " + uid + "` to see what is available")
 }

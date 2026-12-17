@@ -127,8 +127,27 @@ func TestOpsReadCommandsHitVerifiedEndpoints(t *testing.T) {
 		if res.code != 0 {
 			t.Fatalf("%v: exit %d %s", c.args, res.code, res.stderr)
 		}
-		if rt.hits[0].Path != c.want {
-			t.Errorf("%v hit %s want %s", c.args, rt.hits[0].Path, c.want)
+		if rt.hits[len(rt.hits)-1].Path != c.want {
+			t.Errorf("%v hit %s want %s", c.args, rt.hits[len(rt.hits)-1].Path, c.want)
+		}
+	}
+	// queue stats resolves agentUid from the current user unless --agent given.
+	rt := opsRoutes()
+	_ = runCLIRoute(t, withToken(), rt, "queue", "stats")
+	var statsHit *routeHit
+	for i := range rt.hits {
+		if rt.hits[i].Path == "/api/v1/queue/agent/stats" {
+			statsHit = &rt.hits[i]
+		}
+	}
+	if statsHit == nil || !strings.Contains(statsHit.RawQuery, "agentUid=df_super_uid") {
+		t.Errorf("queue stats must send the resolved agentUid: %+v", rt.hits)
+	}
+	rt = opsRoutes()
+	_ = runCLIRoute(t, withToken(), rt, "queue", "stats", "--agent", "ag-7")
+	for i := range rt.hits {
+		if rt.hits[i].Path == "/api/v1/queue/agent/stats" && !strings.Contains(rt.hits[i].RawQuery, "agentUid=ag-7") {
+			t.Errorf("--agent must win: %s", rt.hits[i].RawQuery)
 		}
 	}
 }

@@ -10,10 +10,11 @@ import (
 func ticketWriteRoutes(closeType string) *routeRT {
 	return &routeRT{routes: map[string]string{
 		"/api/v1/user/profile": `{"message":"ok","code":200,"data":{"uid":"df_super_uid","username":"alice","currentOrganization":{"uid":"df_org_uid","name":"Default Org"}}}`,
-		"/api/v1/ticket/workflow/actions": `{"message":"ok","code":200,"data":{"ticketUid":"k1","actionable":true,"actions":[
-			{"key":"claim","label":"认领","type":"claim","danger":false,"fields":[]},
+		"/api/v1/ticket/workflow/actions": `{"message":"ok","code":200,"data":[{"ticketUid":"k1","actionable":true,"actions":[
+			{"key":"claim","label":"认领","type":"claim","danger":false,"fields":[]}
+		]},{"ticketUid":"k1","actionable":true,"actions":[
 			{"key":"` + closeType + `","label":"关闭工单","type":"` + closeType + `","danger":true,"fields":[]}
-		]}}`,
+		]}]}`,
 		"/api/v1/ticket/workflow/action": `{"message":"ok","code":200,"data":{"uid":"k1","status":"CLOSED"}}`,
 	}}
 }
@@ -167,10 +168,21 @@ func TestTicketActionDryRunDisclosesOperatorLookup(t *testing.T) {
 	}
 }
 
+func TestTicketCloseWhenNoActiveTask(t *testing.T) {
+	rt := &routeRT{routes: map[string]string{
+		"/api/v1/user/profile":            `{"message":"ok","code":200,"data":{"uid":"df_super_uid","currentOrganization":{"uid":"df_org_uid"}}}`,
+		"/api/v1/ticket/workflow/actions": `{"message":"ok","code":200,"data":[]}`,
+	}}
+	res := runCLIRoute(t, withToken(), rt, "--yes", "ticket", "close", "--uid", "k1")
+	if res.code != 2 || !strings.Contains(res.stderr, "no active workflow task") {
+		t.Errorf("empty task list must be a clear validation error: exit %d %s", res.code, res.stderr)
+	}
+}
+
 func TestTicketCloseWhenNoCloseActionAvailable(t *testing.T) {
 	rt := &routeRT{routes: map[string]string{
 		"/api/v1/user/profile":            `{"message":"ok","code":200,"data":{"uid":"df_super_uid","username":"alice","currentOrganization":{"uid":"df_org_uid","name":"Default Org"}}}`,
-		"/api/v1/ticket/workflow/actions": `{"message":"ok","code":200,"data":{"ticketUid":"k1","actionable":true,"actions":[{"key":"assign","type":"assign"}]}}`,
+		"/api/v1/ticket/workflow/actions": `{"message":"ok","code":200,"data":[{"ticketUid":"k1","actionable":true,"actions":[{"key":"assign","type":"assign"}]}]}`,
 	}}
 	res := runCLIRoute(t, withToken(), rt, "--yes", "ticket", "close", "--uid", "k1")
 	if res.code != 2 || !strings.Contains(res.stderr, "no close") {

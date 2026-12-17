@@ -36,6 +36,36 @@ adheres to [Semantic Versioning](https://semver.org/).
 - GitHub Actions CI (build/vet/race tests on Linux, macOS, Windows;
   golangci-lint; skills & schema contract checks), GoReleaser config, Makefile.
 
+### Verified against a real backend (local instance, 2026-12-17)
+
+All 52 commands were run against a live bytedesk instance (`127.0.0.1:9003`,
+real data: 264 threads, 35 tickets, 15 knowledge bases, 38 robots, 129
+queues). Contract issues found and fixed — none were visible against fakes:
+
+- `auth login --access-token-stdin` sent an empty POST; the endpoint takes
+  `AuthRequest` with the token in the body (was `400 i18n.invalid.request.body`).
+- `/user/profile.currentOrganization` is an **object** (`{uid,name}`), not a
+  string; `currentRoles` is a set of role objects.
+- `ticket stats` needs `orgUid`, `ticket actions` / `ticket action` need the
+  current user as operator (`assigneeUid`), `queue stats` needs `agentUid`,
+  `thread topic` needs `--topic`. The CLI now resolves the current user and
+  organization from `/user/profile` (cached per process, disclosed in dry-run).
+- `ticket actions` returns a **list of tasks** (several active Flowable tasks
+  are possible); `ticket close` searches every task for the close action and
+  refuses with a clear error when there is no active task.
+- `--jq` now emits the projected value itself (bare scalar, no envelope, no
+  stale pre-projection `meta`), so `--jq '.[0].uid'` is pipeable. A `select()`
+  that matches nothing is `No data` / exit 0, not an internal error.
+- `--timeout` global flag (default 60s): the local dev instance can block for
+  10s+ on a health check, which made a hard 30s unusable.
+
+Round-trips performed with self-cleanup: kbase create → update (`--set name`
+only; server-populated `embeddingProvider`/`embeddingModel`/`published`
+survived, proving the merge) → dry-run (1 discovery GET) → delete (gate 10 →
+`--yes`). thread `star`/`mute` set, read back, reverted. Visitor note set and
+reverted. Delete is a **soft delete** server-side (leaves lists, still
+resolvable by uid); the CLI now notes this on stderr after a delete.
+
 ### Release readiness
 
 - AGPL-3.0 compliance for binary distribution: every release archive now ships

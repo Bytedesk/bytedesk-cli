@@ -195,3 +195,15 @@ func TestJQCollectsAllGeneratorResults(t *testing.T) {
 		t.Errorf("single result should be a bare scalar: %q", b2.String())
 	}
 }
+
+// A select() that matches nothing is not an error: exit 0 with No data.
+func TestJQEmptyResultIsNotAnError(t *testing.T) {
+	var b bytes.Buffer
+	err := Success(&b, FormatJSON, []map[string]int{{"n": 1}}, nil, ".[] | select(.n > 99)")
+	if err != nil {
+		t.Fatalf("empty projection must not be an internal error: %v", err)
+	}
+	if strings.TrimSpace(b.String()) != "No data" {
+		t.Errorf("got %q", b.String())
+	}
+}
