@@ -50,9 +50,9 @@ Without --agent every known agent directory that already exists is targeted
 --agent only that agent's directory is used and created if needed.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			home, err := os.UserHomeDir()
+			home, err := skillsHome()
 			if err != nil {
-				return errs.NewInternal(err.Error())
+				return err
 			}
 			targets := skills.Targets(home)
 			if agent != "" {
@@ -94,4 +94,19 @@ Without --agent every known agent directory that already exists is targeted
 	}
 	cmd.Flags().StringVar(&agent, "agent", "", "target one agent: claude|codex|cursor|agents")
 	return cmd
+}
+
+// SkillsHomeEnv overrides where agent skill directories live (~). Tests set
+// it because os.UserHomeDir() reads USERPROFILE on Windows, not HOME.
+const SkillsHomeEnv = "BYTEDESK_SKILLS_HOME"
+
+func skillsHome() (string, error) {
+	if h := os.Getenv(SkillsHomeEnv); h != "" {
+		return h, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", errs.NewInternal(err.Error())
+	}
+	return home, nil
 }

@@ -1,7 +1,8 @@
 // Package skills embeds the Agent Skills and installs them into agent dirs.
 //
-// The embed directive lives in the repository root package (embed.go) because
-// go:embed cannot reference parent directories; this package re-exports it.
+// The embed directive lives in the repository root package because the
+// embed directive cannot reference parent directories; this package re-exports
+// the root package's embedded filesystem.
 //
 // License: AGPL-3.0
 package skills

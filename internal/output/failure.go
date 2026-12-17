@@ -14,7 +14,7 @@ import (
 // bare string never escapes onto the wire.
 func Failure(w io.Writer, err error) int {
 	code := ExitCodeOf(err)
-	body := interface{}(err.Error())
+	var body interface{}
 	if p, ok := errs.As(err); ok {
 		body = p
 	} else {

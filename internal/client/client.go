@@ -220,7 +220,7 @@ func (c *Client) send(ctx context.Context, req Request) (*Response, *http.Respon
 		return nil, nil, classifyTransport(err)
 	}
 	raw, rerr := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if rerr != nil {
 		return nil, nil, errs.NewNetwork(errs.SubtypeConnectionRefused, rerr.Error())
 	}

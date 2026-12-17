@@ -9,13 +9,13 @@ import (
 func threadRoutes() *routeRT {
 	return &routeRT{routes: map[string]string{
 		"/api/v1/user/profile":             `{"message":"ok","code":200,"data":{"uid":"df_super_uid","username":"alice","currentOrganization":{"uid":"df_org_uid","name":"Default Org"}}}`,
-		"/api/v1/thread/query/org":         pageBody(0, 2, 4, 2, "t1", "t2"),
+		"/api/v1/thread/query/org":         pageBody(2, 4, 2, "t1", "t2"),
 		"/api/v1/thread/query/uid":         `{"message":"ok","code":200,"data":{"uid":"t1","status":"STARTED","topic":"demo"}}`,
-		"/api/v1/thread/query/topic/owner": pageBody(0, 10, 1, 1, "tp1"),
-		"/api/v1/thread/query/topic":       pageBody(0, 10, 1, 1, "tp0"),
+		"/api/v1/thread/query/topic/owner": pageBody(10, 1, 1, "tp1"),
+		"/api/v1/thread/query/topic":       pageBody(10, 1, 1, "tp0"),
 		// /query must be matched last since the map is unordered; use a distinct
 		// prefix that cannot collide with the others.
-		"/api/v1/thread/query": pageBody(0, 10, 2, 1, "u1", "u2"),
+		"/api/v1/thread/query": pageBody(10, 2, 1, "u1", "u2"),
 	}}
 }
 
@@ -70,7 +70,7 @@ func TestThreadListFiltersGoOnTheWire(t *testing.T) {
 func TestThreadListPageAllPaginates(t *testing.T) {
 	rt := &routeRT{routes: map[string]string{
 		"/api/v1/user/profile": `{"message":"ok","code":200,"data":{"uid":"df_super_uid","username":"alice","currentOrganization":{"uid":"df_org_uid","name":"Default Org"}}}`,
-		"/api/v1/thread/query": pageBody(0, 2, 4, 2, "a", "b"),
+		"/api/v1/thread/query": pageBody(2, 4, 2, "a", "b"),
 	}}
 	// The router is static, so page 2 returns the same body; the loop must stop
 	// at totalPages=2 and concatenate both pages' content.

@@ -14,8 +14,6 @@ linters:
     - misspell
     - unconvert
     - unparam
-    - gofmt
-    - goimports
 
 formatters:
   enable:

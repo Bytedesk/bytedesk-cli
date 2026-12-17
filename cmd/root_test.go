@@ -331,7 +331,7 @@ func TestLoginWithoutPasswordFlagNeverReadsArgv(t *testing.T) {
 
 func TestSkillInstallWritesEmbeddedSkills(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	t.Setenv("BYTEDESK_SKILLS_HOME", home)
 	res := runCLI(t, nil, "skill", "install", "--agent", "claude")
 	if res.code != 0 {
 		t.Fatalf("exit %d: %s", res.code, res.stderr)
@@ -353,7 +353,7 @@ func TestSkillInstallWritesEmbeddedSkills(t *testing.T) {
 
 func TestSkillInstallWithoutAgentSkipsMissingDirs(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	t.Setenv("BYTEDESK_SKILLS_HOME", home)
 	res := runCLI(t, nil, "skill", "install")
 	if res.code != 0 {
 		t.Fatalf("exit %d: %s", res.code, res.stderr)

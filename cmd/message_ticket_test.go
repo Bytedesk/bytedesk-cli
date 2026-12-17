@@ -9,8 +9,8 @@ import (
 func messageRoutes() *routeRT {
 	return &routeRT{routes: map[string]string{
 		"/api/v1/user/profile":         `{"message":"ok","code":200,"data":{"uid":"df_super_uid","username":"alice","currentOrganization":{"uid":"df_org_uid","name":"Default Org"}}}`,
-		"/api/v1/message/thread/uid":   pageBody(0, 10, 2, 1, "m1", "m2"),
-		"/api/v1/message/thread/topic": pageBody(0, 10, 1, 1, "mt1"),
+		"/api/v1/message/thread/uid":   pageBody(10, 2, 1, "m1", "m2"),
+		"/api/v1/message/thread/topic": pageBody(10, 1, 1, "mt1"),
 		"/api/v1/message/query/uid":    `{"message":"ok","code":200,"data":{"uid":"m1","content":"hello"}}`,
 		"/api/v1/message/unread/count": `{"message":"ok","code":200,"data":{"count":7}}`,
 	}}
@@ -86,15 +86,15 @@ func TestMessageSendIsNotACommand(t *testing.T) {
 func ticketRoutes() *routeRT {
 	return &routeRT{routes: map[string]string{
 		"/api/v1/user/profile":                `{"message":"ok","code":200,"data":{"uid":"df_super_uid","username":"alice","currentOrganization":{"uid":"df_org_uid","name":"Default Org"}}}`,
-		"/api/v1/ticket/query":                pageBody(0, 10, 1, 1, "k1"),
-		"/api/v1/ticket/query/org":            pageBody(0, 10, 3, 1, "k1", "k2", "k3"),
-		"/api/v1/ticket/query/workbench/org":  pageBody(0, 10, 2, 1, "w1", "w2"),
+		"/api/v1/ticket/query":                pageBody(10, 1, 1, "k1"),
+		"/api/v1/ticket/query/org":            pageBody(10, 3, 1, "k1", "k2", "k3"),
+		"/api/v1/ticket/query/workbench/org":  pageBody(10, 2, 1, "w1", "w2"),
 		"/api/v1/ticket/query/uid":            `{"message":"ok","code":200,"data":{"uid":"k1","title":"Printer broken"}}`,
 		"/api/v1/ticket/query/thread/uid":     `{"message":"ok","code":200,"data":{"uid":"k9","threadUid":"th-9"}}`,
 		"/api/v1/ticket/count/status":         `{"message":"ok","code":200,"data":[{"status":"OPEN","count":3}]}`,
 		"/api/v1/ticket/workflow/actions":     `{"message":"ok","code":200,"data":[{"key":"assign","name":"Assign"}]}`,
 		"/api/v1/ticket/history/activity":     `{"message":"ok","code":200,"data":[{"action":"created"}]}`,
-		"/api/v1/ticket_comment/query/ticket": pageBody(0, 10, 1, 1, "c1"),
+		"/api/v1/ticket_comment/query/ticket": pageBody(10, 1, 1, "c1"),
 	}}
 }
 

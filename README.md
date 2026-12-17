@@ -188,6 +188,7 @@ and ends with an intent table and an SOP.
 | `BYTEDESK_CLI_CONFIG_DIR` | Override the config directory (tests, CI) |
 | `BYTEDESK_ACCESS_TOKEN` | Explicit token source for CI / headless use |
 | `BYTEDESK_SERVER` | Server URL when no profile is configured |
+| `BYTEDESK_SKILLS_HOME` | Overrides `~` for `skill install` target directories |
 
 ## Development
 

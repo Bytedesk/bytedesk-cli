@@ -9,9 +9,9 @@ import (
 func kbaseRoutes() *routeRT {
 	return &routeRT{routes: map[string]string{
 		"/api/v1/user/profile":    `{"message":"ok","code":200,"data":{"uid":"df_super_uid","username":"alice","currentOrganization":{"uid":"df_org_uid","name":"Default Org"}}}`,
-		"/api/v1/kbase/query/org": pageBody(0, 10, 1, 1, "kb1"),
+		"/api/v1/kbase/query/org": pageBody(10, 1, 1, "kb1"),
 		"/api/v1/kbase/query/uid": `{"message":"ok","code":200,"data":{"uid":"kb1","name":"Handbook"}}`,
-		"/api/v1/faq/query/org":   pageBody(0, 10, 2, 1, "f1", "f2"),
+		"/api/v1/faq/query/org":   pageBody(10, 2, 1, "f1", "f2"),
 		"/api/v1/faq/query/uid":   `{"message":"ok","code":200,"data":{"uid":"f1","question":"How?"}}`,
 	}}
 }
@@ -52,7 +52,7 @@ func TestKbaseSchemaPermissions(t *testing.T) {
 func robotRoutes() *routeRT {
 	return &routeRT{routes: map[string]string{
 		"/api/v1/user/profile":    `{"message":"ok","code":200,"data":{"uid":"df_super_uid","username":"alice","currentOrganization":{"uid":"df_org_uid","name":"Default Org"}}}`,
-		"/api/v1/robot/query/org": pageBody(0, 10, 1, 1, "rb1"),
+		"/api/v1/robot/query/org": pageBody(10, 1, 1, "rb1"),
 		"/api/v1/robot/query/uid": `{"message":"ok","code":200,"data":{"uid":"rb1","name":"Support bot"}}`,
 	}}
 }
@@ -73,15 +73,15 @@ func TestRobotRead(t *testing.T) {
 func opsRoutes() *routeRT {
 	return &routeRT{routes: map[string]string{
 		"/api/v1/user/profile":             `{"message":"ok","code":200,"data":{"uid":"df_super_uid","username":"alice","currentOrganization":{"uid":"df_org_uid","name":"Default Org"}}}`,
-		"/api/v1/visitor/query/org":        pageBody(0, 10, 1, 1, "v1"),
+		"/api/v1/visitor/query/org":        pageBody(10, 1, 1, "v1"),
 		"/api/v1/visitor/query/uid":        `{"message":"ok","code":200,"data":{"uid":"v1","nickname":"Ann"}}`,
 		"/api/v1/visitor/query/visitorUid": `{"message":"ok","code":200,"data":{"uid":"v2","nickname":"Bob"}}`,
-		"/api/v1/agent/status/query/org":   pageBody(0, 10, 2, 1, "s1", "s2"),
-		"/api/v1/queue/query/org":          pageBody(0, 10, 1, 1, "q1"),
+		"/api/v1/agent/status/query/org":   pageBody(10, 2, 1, "s1", "s2"),
+		"/api/v1/queue/query/org":          pageBody(10, 1, 1, "q1"),
 		"/api/v1/queue/query/uid":          `{"message":"ok","code":200,"data":{"uid":"q1"}}`,
 		"/api/v1/queue/agent/stats":        `{"message":"ok","code":200,"data":{"waiting":3}}`,
-		"/api/v1/queue/query/queuing":      pageBody(0, 10, 2, 1, "w1", "w2"),
-		"/api/v1/workgroup/query/org":      pageBody(0, 10, 1, 1, "wg1"),
+		"/api/v1/queue/query/queuing":      pageBody(10, 2, 1, "w1", "w2"),
+		"/api/v1/workgroup/query/org":      pageBody(10, 1, 1, "wg1"),
 	}}
 }
 

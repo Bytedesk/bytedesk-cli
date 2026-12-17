@@ -162,7 +162,7 @@ func runCLIRoute(t *testing.T, env map[string]string, rt *routeRT, args ...strin
 }
 
 // pageBody renders a StablePageResult envelope with the given uids.
-func pageBody(number, size, totalElements, totalPages int, uids ...string) string {
+func pageBody(size, totalElements, totalPages int, uids ...string) string {
 	content := make([]map[string]string, 0, len(uids))
 	for _, u := range uids {
 		content = append(content, map[string]string{"uid": u, "title": "t-" + u})
@@ -170,7 +170,7 @@ func pageBody(number, size, totalElements, totalPages int, uids ...string) strin
 	b, _ := json.Marshal(map[string]interface{}{
 		"message": "success", "code": 200,
 		"data": map[string]interface{}{
-			"content": content, "number": number, "size": size,
+			"content": content, "number": 0, "size": size,
 			"numberOfElements": len(uids), "totalElements": totalElements, "totalPages": totalPages,
 		},
 	})
