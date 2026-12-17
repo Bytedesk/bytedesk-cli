@@ -30,6 +30,32 @@ curl -fsSL https://raw.githubusercontent.com/Bytedesk/bytedesk-cli/main/scripts/
 
 Linux / macOS / Windows（amd64、arm64）的预编译二进制由 GoReleaser 随每个 tag 发布。
 
+## 功能
+
+每条命令都带一份 **SafetySpec**；最后一列告诉你误跑一次的代价。**read** 不改任何东西；**write** 会改状态但可逆或幂等；**confirm** 是破坏性或大范围操作，不带 `--yes` 时退出码为 `10`。
+
+| 模块 | 能力 | 安全级别 |
+| --- | --- | --- |
+| 🔐 auth | 导入 access token（经服务端验证）或走 stdin 的密码登录；离线状态查询、`--check` 向服务端验证；登出时服务端撤销 | — |
+| 👤 org | 列出用户的组织；切换当前组织；退出组织 | read · switch **confirm** · leave **confirm** |
+| 💬 thread | 列出当前用户或整个组织的会话，按状态 / 负责人筛选；查看单个；列出专题会话；星标、静音、置顶、隐藏 | read · star / mute / pin / hide **write** |
+| ✉️ message | 列出某个会话或专题的消息；查看单条；未读总数。_刻意不提供发送_ | read |
+| 🎫 ticket | 以用户 / 组织 / 工作台三个视图列出工单，按状态、优先级、负责人、报告人、工作组筛选；按 uid 或其会话查看；状态统计；**发现**服务端当前提供的工作流动作；活动历史；评论；按发现的 key 执行动作；经工作流关单（绝不伪造状态） | read · action **confirm** · close **confirm** |
+| 📚 kbase | 列出、查看知识库；用完整 JSON 创建；读-合并-写更新字段（未改动的字段得以保留）；删除 | read · create / update **write** · delete **confirm** |
+| ❓ faq | 列出（可限定到某个知识库）、查看、创建、更新、删除 | read · create / update **write** · delete **confirm** |
+| 🤖 robot | 列出、查看 AI 机器人；创建、更新、删除；设置系统提示词、模型或挂载的知识库 | read · prompt / model / kb **write** · delete **confirm** |
+| 🧑 visitor | 列出访客；按内部 uid 或 组织 + 访客 uid 查看；设置备注；替换标签列表 | read · note / tags **write** |
+| 🧑‍💻 agent | 列出组织内每个坐席的当前状态 | read |
+| 📥 queue | 列出排队；查看单个；当前坐席的排队统计；此刻谁在排队；把所有未回复会话标记为已回复 | read · unreplied **confirm** |
+| 🏢 workgroup | 列出工作组 | read |
+| 🔌 api | 用 `--params` / `--data` 调用配置服务器上的任意 REST 端点；GET 只读，其余方法一律门禁 | GET read · 其他 **confirm** |
+| 🧭 schema | 不发网络请求即可自省每条已声明命令——flag、端点、权限与 SafetySpec | — |
+| 🧩 skill | 把内嵌的 Agent Skills（shared + 每个域一个）安装到你的 agent 的 skills 目录 | — |
+| ⚙️ profile / config | 多个 服务器 × 账号 的 profile；仅存非敏感的本地设置 | — |
+| 🐚 completion | bash、zsh、fish、powershell | — |
+
+按设计不在本版本中：`message send`（唯一端点是内部透传）、`ticket update`（全量替换且字段集很宽）、`agent status set`（状态枚举未从服务端核实）、PAT 登录、SSE 流式。
+
 ## 快速开始
 
 ```bash

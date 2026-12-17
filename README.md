@@ -35,6 +35,38 @@ GoReleaser for each tagged release. The script verifies the SHA-256 checksum
 from the release's `checksums.txt` and refuses to install if it does not
 match. Every archive also carries `LICENSE` and `NOTICE` (see License).
 
+## Features
+
+Every command is declared with a **SafetySpec**; the last column tells you what
+it costs to run it by mistake. **read** commands never change anything.
+**write** commands change state but are reversible or idempotent. **confirm**
+commands are destructive or broad and exit `10` until you re-run with `--yes`.
+
+| Module | Capabilities | Safety |
+| --- | --- | --- |
+| 🔐 auth | Import an access token (validated by the server) or password login over stdin; offline status, server-side `--check`; logout with server revocation | — |
+| 👤 org | List the user's organizations; switch the active organization; leave an organization | read · switch **confirm** · leave **confirm** |
+| 💬 thread | List the current user's or the whole organization's conversations, filter by status / owner; get one; list topic threads; star, mute, pin, hide | read · star / mute / pin / hide **write** |
+| ✉️ message | List a thread's or topic's messages; get one; total unread count. _Sending is deliberately not available_ | read |
+| 🎫 ticket | List in user / organization / workbench views with status, priority, assignee, reporter, workgroup filters; get by uid or by its thread; status counts; **discover** the workflow actions the server offers; activity history; comments; execute an action by its discovered key; close via the workflow (never fakes a status) | read · action **confirm** · close **confirm** |
+| 📚 kbase | List and get knowledge bases; create from a full JSON document; update fields with read-merge-write (untouched fields survive); delete | read · create / update **write** · delete **confirm** |
+| ❓ faq | List (optionally scoped to a knowledge base), get, create, update, delete | read · create / update **write** · delete **confirm** |
+| 🤖 robot | List and get AI robots; create, update, delete; set the system prompt, model or attached knowledge base | read · prompt / model / kb **write** · delete **confirm** |
+| 🧑 visitor | List visitors; get by internal uid or organization + visitor uid; set a note; replace the tag list | read · note / tags **write** |
+| 🧑‍💻 agent | List every agent's current status in the organization | read |
+| 📥 queue | List queues; get one; the current agent's queue statistics; who is waiting right now; mark all unreplied threads as replied | read · unreplied **confirm** |
+| 🏢 workgroup | List workgroups | read |
+| 🔌 api | Call any REST endpoint on the configured server with `--params` / `--data`; GET is read-only, every other method is gated | GET read · others **confirm** |
+| 🧭 schema | Introspect every declared command — flags, endpoint, permission and SafetySpec — without a network call | — |
+| 🧩 skill | Install the embedded Agent Skills (shared + one per domain) into your agent's skills directory | — |
+| ⚙️ profile / config | Multiple server × account profiles; non-sensitive local settings only | — |
+| 🐚 completion | bash, zsh, fish, powershell | — |
+
+Not in this release, by design: `message send` (the only endpoint is an
+internal passthrough), `ticket update` (replace-style full-object write with a
+wide field set), `agent status set` (status enum not verified server-side),
+PAT login, SSE streaming.
+
 ## Quick start
 
 ```bash
@@ -113,6 +145,9 @@ See [errs/ERROR_CONTRACT.md](./errs/ERROR_CONTRACT.md) for the full taxonomy.
 
 ## Commands
 
+The feature catalogue above lists every domain command with its safety level.
+Infrastructure commands:
+
 | Command | What |
 | --- | --- |
 | `auth login` | Import a token or log in with a password (stdin only) |
@@ -120,18 +155,13 @@ See [errs/ERROR_CONTRACT.md](./errs/ERROR_CONTRACT.md) for the full taxonomy.
 | `auth logout` | Revoke server-side, then clear the keychain |
 | `profile add/use/list/remove` | Server × account profiles (non-sensitive) |
 | `config init/set/get/list` | Local settings; secrets are never stored here |
-| `org list` / `org switch` / `org leave` | Organizations |
-| `thread list [--org]` / `get` / `topics` / `topic` · `star` / `mute` / `top` / `hide` | Conversations (reversible settings need no `--yes`) |
-| `message list --thread\|--topic` / `get` / `unread` | Messages (no send) |
-| `ticket list [--org\|--workbench]` / `get` / `stats` / `actions` / `history` / `comment list` · `action --action <key>` · `close` | Tickets (`action`/`close` exit 10 until `--yes`) |
-| `kbase list` / `get` · `create --data` · `update --set k=v` · `delete` | Knowledge bases (delete exits 10) |
-| `faq list [--kb]` / `get` · `create` · `update` · `delete` | FAQs |
-| `robot list` / `get` · `create` / `update` / `delete` · `prompt` / `model` / `kb` | AI robots |
-| `visitor list` / `get` · `update --note` · `tags` · `agent status list` · `queue list/get/stats/queuing` · `unreplied --replied-all` · `workgroup list` | Service operations (`unreplied` exits 10) |
-| `api <METHOD> <path>` | Raw REST call, pinned to the profile server |
 | `schema [command]` | Introspect declared commands, flags and safety |
 | `skill install/list` | Install the embedded Agent Skills |
+| `api <METHOD> <path>` | Raw REST call, pinned to the profile server |
 | `completion bash\|zsh\|fish\|powershell` | Shell completion |
+
+Every domain command is `bytedesk <module> <action>`; run `bytedesk <module> --help`
+or `bytedesk schema <module>.<action>` for flags and the backend endpoint.
 
 ### Global flags
 
