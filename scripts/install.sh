@@ -21,8 +21,12 @@ case "$os" in
   *) echo "unsupported os: $os (use the Windows zip from Releases)" >&2; exit 1 ;;
 esac
 
+# --connect-timeout 10 --max-time 180: a stalled CDN fails fast instead of
+# hanging forever. honour http_proxy/https_proxy if the user set them.
+CURL="curl -fsSL --connect-timeout 10 --max-time 180"
+
 if [ "$VERSION" = "latest" ]; then
-  VERSION=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
+  VERSION=$($CURL "https://api.github.com/repos/$REPO/releases/latest" \
     | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
   [ -n "$VERSION" ] || { echo "could not determine latest release" >&2; exit 1; }
 fi
@@ -34,11 +38,11 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 echo "downloading $base/$asset"
-curl -fsSL "$base/$asset" -o "$tmp/$asset"
+$CURL "$base/$asset" -o "$tmp/$asset"
 
 # checksums.txt is a separate release asset, not inside the archive. Verify
 # it always; a missing or mismatching checksum is a hard failure.
-curl -fsSL "$base/checksums.txt" -o "$tmp/checksums.txt" \
+$CURL "$base/checksums.txt" -o "$tmp/checksums.txt" \
   || { echo "checksums.txt not found for v$VERSION; refusing to install unverified binary" >&2; exit 1; }
 expected=$(grep " $asset\$" "$tmp/checksums.txt" | awk '{print $1}')
 [ -n "$expected" ] || { echo "no checksum entry for $asset" >&2; exit 1; }
