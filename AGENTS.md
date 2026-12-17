@@ -47,11 +47,23 @@ wire. Undeclared writes default to `{write, high, user_required, unknown}`.
 
 ## Adding a command
 
-1. Declare the `catalog.Spec` in the command package's `init`.
-2. Implement the `cobra.Command`; write output via `cmdutil.Success(cmd.OutOrStdout(), ...)`
-   — never `os.Stdout`, so tests can capture it.
-3. Call `risk.Gate(spec, action, cmdutil.G.Yes)` **before** touching the
-   network for any `user_required` command.
+**Read-only commands** (P1 pattern): declare a `cmdutil.ReadSpec` in the
+package's `init`, call `Register()`, and in `RunE` call
+`spec.Run(ctx, cmd.OutOrStdout(), buildParams)`. That single declaration
+drives the schema, the request, paging and the envelope. Set `Permission`
+**only** when the controller's `@PreAuthorize` is live — verify in the
+backend source, do not copy from a plan. Use `cmdutil.SetIf` so empty flags
+are never sent.
+
+**Write commands** (P2 pattern): declare a `cmdutil.WriteSpec` (a complete
+SafetySpec is mandatory — there is no default), call `Register()`, and in
+`RunE` call `spec.Run(ctx, cmd.OutOrStdout(), build)` where `build` returns
+`(body, actionLabel, err)`. The gate runs on `actionLabel` before the request.
+A `build` callback may issue **read-only GETs** (e.g. to discover a workflow
+action or to merge before an update) — never a state change — because an
+unconfirmed command still reaches `build`. Simple resources use
+`cmdutil.CRUDSpecs` for the create/update/delete trio; `update` must merge,
+never PATCH partially, because the backend replaces the whole entity.
 4. Honour `cmdutil.G.DryRun`: render `f.DryRun(...)` and return without a request.
 5. Map backend errors through the client; never `fmt.Errorf` a backend failure.
 6. Add a test in the package using `runCLI`/`runCLIWith` (see `cmd/helpers_test.go`)
@@ -86,6 +98,14 @@ bytedesk-shared first`. Install with `bytedesk skill install`.
 ## Out of scope (first release)
 
 - `message send` — the backend endpoint is an internal protobuf-JSON passthrough.
-  Wait for a structured API.
+  Wait for a structured API. Do not add a `send` sub-command that explains
+  itself either; Cobra routes unknown sub-commands to the parent's help, and
+  `schema message.send` must stay unknown.
+- `ticket update` — the endpoint is a replace-style full-object write with a
+  wide field set (visibility, SLA, workflow internals); do not expose it until
+  a safe partial-update contract exists.
+- `agent status set` — the status enum must be read from the server, not
+  hard-coded; not verified yet.
+- `visitor delete`, `thread close` — destructive/lifecycle actions deferred.
 - PAT login — needs backend support.
 - SSE / streaming — not needed until a verified use case exists.

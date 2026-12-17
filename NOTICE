@@ -1,0 +1,50 @@
+bytedesk-cli — Notice
+=====================
+
+License
+-------
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License, version 3, as published by
+the Free Software Foundation. See the accompanying LICENSE file. This program
+is distributed WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+Corresponding Source (AGPL-3.0 §6)
+----------------------------------
+The complete Corresponding Source for this binary — including the build
+scripts (.goreleaser.yaml, Makefile) needed to reproduce it — is published at:
+
+    https://github.com/Bytedesk/bytedesk-cli
+
+Each release archive corresponds to the git tag of the same version
+(e.g. archive bytedesk_<version>__<os>_<arch>.tar.gz == tag v<version>).
+That source is offered under the same AGPL-3.0 terms, and you may use it under
+those terms at your option.
+
+If you received this binary from a party other than the Bytedesk project and
+they have removed this notice, you may obtain the Corresponding Source from
+the address above.
+
+Third-party components
+----------------------
+This binary links the following components, each under its own license.
+All of them are compatible with AGPL-3.0 (Apache-2.0, MIT or BSD).
+
+  github.com/spf13/cobra            Apache License 2.0
+  github.com/spf13/pflag            BSD-3-Clause
+  github.com/itchyny/gojq           MIT
+  github.com/itchyny/timefmt-go     MIT
+  github.com/zalando/go-keyring    MIT
+  github.com/danieljoos/wincred     MIT
+  github.com/godbus/dbus/v5         BSD-2-Clause
+  golang.org/x/term                 BSD-3-Clause
+  golang.org/x/sys                  BSD-3-Clause
+
+The full text of each license is available at the upstream repository of the
+component. The embedded Agent Skills under skills/ are part of this program
+and are covered by the same AGPL-3.0 terms.
+
+Trademark
+---------
+"Bytedesk" and "微语" are names of the Bytedesk project. This notice grants no
+rights to use those names.

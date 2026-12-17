@@ -25,6 +25,11 @@ archives:
   - id: default
     formats:
       - tar.gz
+    # AGPL-3.0 §4/§6: a binary distribution must carry the license text and a
+    # pointer to the Corresponding Source. Both ride along in every archive.
+    files:
+      - LICENSE
+      - NOTICE
     name_template: >-
       {{ .ProjectName }}_
       {{- .Version }}_

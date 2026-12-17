@@ -52,6 +52,12 @@ func newAddCommand() *cobra.Command {
 			if cfg.CurrentProfile == "" {
 				cfg.CurrentProfile = name
 			}
+			// An explicit opt-in at add time is remembered so later commands can
+			// actually reach the loopback server; it stays visible in `config list`
+			// and can be revoked with `config set allowInsecureLoopback false`.
+			if allowInsecure {
+				cfg.AllowInsecureLoopback = true
+			}
 			if err := cfg.Save(); err != nil {
 				return errs.NewConfig(errs.SubtypeInvalidConfig, err.Error())
 			}

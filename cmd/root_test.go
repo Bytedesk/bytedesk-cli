@@ -79,6 +79,13 @@ func TestAuthStatusCheckVerifiesAndNeverPrintsToken(t *testing.T) {
 	if data["authenticated"] != true || data["username"] != "alice" {
 		t.Errorf("data = %v", data)
 	}
+	org := data["currentOrganization"].(map[string]interface{})
+	if org["uid"] != "df_org_uid" || org["name"] != "Default Org" {
+		t.Errorf("currentOrganization must be the server's object, got %v", data["currentOrganization"])
+	}
+	if data["currentRoles"].([]interface{})[0] != "super" {
+		t.Errorf("currentRoles = %v", data["currentRoles"])
+	}
 }
 
 // P0 acceptance 5: config list never exposes a secret even when one is injected.
@@ -132,9 +139,9 @@ func TestOrgSwitchWithYesProceeds(t *testing.T) {
 	if data["requested"] != "org-42" {
 		t.Errorf("data = %v", data)
 	}
-	// The command re-reads the profile to echo the server-reported org.
-	if data["currentOrganization"] != "org-1" {
-		t.Errorf("currentOrganization not echoed from server: %v", data)
+	// The command re-reads the profile to echo the server-reported org object.
+	if org, ok := data["currentOrganization"].(map[string]interface{}); !ok || org["uid"] != "df_org_uid" {
+		t.Errorf("currentOrganization not echoed from server: %v", data["currentOrganization"])
 	}
 }
 
@@ -362,5 +369,24 @@ func TestVersion(t *testing.T) {
 	res := runCLI(t, nil, "version")
 	if res.code != 0 || jsonBody(t, res.stdout)["data"] == nil {
 		t.Fatalf("exit %d: %s", res.code, res.stderr)
+	}
+}
+
+// An explicit --allow-insecure-loopback at profile-add time must be remembered,
+// otherwise the user opted in and the very next command still refuses the server.
+func TestProfileAddPersistsLoopbackOptIn(t *testing.T) {
+	res := runCLI(t, nil, "profile", "add", "dev", "--server", "http://127.0.0.1:9003", "--allow-insecure-loopback")
+	if res.code != 0 {
+		t.Fatalf("exit %d: %s", res.code, res.stderr)
+	}
+	// A subsequent command must accept the loopback server without the flag.
+	res2 := runCLIWith(t, nil, nil, "config", "get", "allowInsecureLoopback")
+	if res2.code != 0 || !strings.Contains(res2.stdout, "true") {
+		t.Errorf("opt-in not persisted: %s", res2.stdout)
+	}
+	// Without the flag, http:// is still refused.
+	res3 := runCLI(t, nil, "profile", "add", "dev2", "--server", "http://127.0.0.1:9004")
+	if res3.code != 6 {
+		t.Errorf("without opt-in loopback http must be policy-rejected: exit %d", res3.code)
 	}
 }

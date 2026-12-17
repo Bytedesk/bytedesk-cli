@@ -67,3 +67,8 @@ jobs:
           done
       - name: Every catalog spec declares full SafetySpec
         run: go test ./internal/catalog/ ./cmd/ -run 'Safety|Schema' -count=1
+      - name: Release archives carry LICENSE + NOTICE (AGPL-3.0 §4/§6)
+        run: |
+          grep -q '^      - LICENSE$' .goreleaser.yaml || { echo "LICENSE missing from archives.files"; exit 1; }
+          grep -q '^      - NOTICE$'  .goreleaser.yaml || { echo "NOTICE missing from archives.files";  exit 1; }
+          test -f LICENSE && test -f NOTICE

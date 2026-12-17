@@ -89,7 +89,6 @@ func TestExtractListFromStablePageResult(t *testing.T) {
 
 func TestJQProjectsTypedAndGenericData(t *testing.T) {
 	var b bytes.Buffer
-	// typed struct (not generic) must still be projectable
 	type row struct {
 		Uid string `json:"uid"`
 	}
@@ -104,6 +103,32 @@ func TestJQProjectsTypedAndGenericData(t *testing.T) {
 	err := Success(&b2, FormatJSON, map[string]string{"a": "1"}, nil, ".[")
 	if err == nil || !strings.Contains(err.Error(), "invalid jq") {
 		t.Errorf("expected invalid jq error, got %v", err)
+	}
+}
+
+// --jq emits the projected value itself: a bare scalar is pipeable, and no
+// stale pre-projection meta is attached.
+func TestJQEmitsProjectedValueWithoutEnvelope(t *testing.T) {
+	var b bytes.Buffer
+	if err := Success(&b, FormatJSON, []map[string]string{{"uid": "abc-123"}}, &Meta{Count: 10, Total: 37}, ".[0].uid"); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.String(); got != "abc-123\n" {
+		t.Errorf("scalar projection must print bare, got %q", got)
+	}
+	var b2 bytes.Buffer
+	if err := Success(&b2, FormatTable, []map[string]string{{"uid": "a"}, {"uid": "b"}}, nil, ".[] | {uid}"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b2.String(), "a") || strings.Contains(b2.String(), `"ok"`) {
+		t.Errorf("list projection under table must render rows, no envelope: %q", b2.String())
+	}
+	var b3 bytes.Buffer
+	if err := Success(&b3, FormatJSON, []int{1, 2, 3}, nil, ".[] | select(. > 1)"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b3.String(), "meta") || !strings.Contains(b3.String(), "2") {
+		t.Errorf("no meta may leak into a projection: %q", b3.String())
 	}
 }
 
@@ -159,14 +184,14 @@ func TestJQCollectsAllGeneratorResults(t *testing.T) {
 	if err := Success(&b, FormatJSON, data, nil, ".[] | select(.n > 1) | .n"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(b.String(), `"data":[2,3]`) {
-		t.Errorf("generator results not collected: %s", b.String())
+	if strings.TrimSpace(b.String()) != "[2,3]" {
+		t.Errorf("generator results not collected as a bare list: %q", b.String())
 	}
 	var b2 bytes.Buffer
 	if err := Success(&b2, FormatJSON, data, nil, ".[0].n"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(b2.String(), `"data":1`) {
-		t.Errorf("single result should stay scalar: %s", b2.String())
+	if strings.TrimSpace(b2.String()) != "1" {
+		t.Errorf("single result should be a bare scalar: %q", b2.String())
 	}
 }

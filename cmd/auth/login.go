@@ -99,7 +99,9 @@ func runLogin(stdout io.Writer, ctx context.Context, stdin io.Reader, server, us
 		if err != nil {
 			return err
 		}
-		resp, err := c.Do(ctx, client.Request{Method: http.MethodPost, Path: "/auth/v1/login/accessToken"})
+		// The endpoint takes AuthRequest with the token in the body; it is not
+		// an empty POST (the real server answers 400 i18n.invalid.request.body).
+		resp, err := c.Do(ctx, client.Request{Method: http.MethodPost, Path: "/auth/v1/login/accessToken", Body: map[string]string{"accessToken": token}})
 		if err != nil {
 			return err
 		}
@@ -110,7 +112,7 @@ func runLogin(stdout io.Writer, ctx context.Context, stdin io.Reader, server, us
 		if ar.AccessToken == "" {
 			return errs.NewAPI(errs.SubtypeDecodingFailed, "server accepted the token but returned no accessToken")
 		}
-		return persistLogin(stdout, base, profileName, ar.AccessToken, ar.Username())
+		return persistLogin(stdout, base, profileName, ar.AccessToken, ar.Username(), allowInsecure)
 	case passStdin:
 		if username == "" {
 			return errs.NewValidation(errs.SubtypeMissingArgument, "username", "--username is required with --password-stdin")
@@ -140,14 +142,14 @@ func runLogin(stdout io.Writer, ctx context.Context, stdin io.Reader, server, us
 		if ar.AccessToken == "" {
 			return errs.NewAPI(errs.SubtypeDecodingFailed, "login succeeded but no accessToken was returned")
 		}
-		return persistLogin(stdout, base, profileName, ar.AccessToken, username)
+		return persistLogin(stdout, base, profileName, ar.AccessToken, username, allowInsecure)
 	default:
 		return errs.NewValidation(errs.SubtypeMissingArgument, "access-token-stdin", "pass --access-token-stdin (preferred) or --username <u> --password-stdin")
 	}
 }
 
 // persistLogin stores the token in the keychain and the profile in config.
-func persistLogin(w io.Writer, base *url.URL, profileName, token, username string) error {
+func persistLogin(w io.Writer, base *url.URL, profileName, token, username string, allowInsecure bool) error {
 	name := profileName
 	if name == "" {
 		name = profileNameFor(base)
@@ -161,6 +163,9 @@ func persistLogin(w io.Writer, base *url.URL, profileName, token, username strin
 	}
 	cfg.Profiles[name] = core.Profile{Name: name, Server: base.String(), Username: username}
 	cfg.CurrentProfile = name
+	if allowInsecure {
+		cfg.AllowInsecureLoopback = true
+	}
 	if err := cfg.Save(); err != nil {
 		// Do not leave a dangling keychain entry the config cannot reference.
 		_ = credential.Delete(name)

@@ -6,10 +6,12 @@
 package cmdutil
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"time"
 
 	"github.com/Bytedesk/bytedesk-cli/errs"
 	"github.com/Bytedesk/bytedesk-cli/internal/client"
@@ -30,6 +32,18 @@ type Globals struct {
 	PageDelay     int
 	AllowInsecure bool
 	Yes           bool
+	// TimeoutSec is the per-request client timeout in seconds (default 60).
+	TimeoutSec int
+}
+
+// Timeout returns the configured client timeout, defaulting to 60s. Slow
+// self-hosted instances (the local dev profile can block for 10s+ on a
+// health check) made a hard 30s unusable.
+func Timeout() time.Duration {
+	if G.TimeoutSec > 0 {
+		return time.Duration(G.TimeoutSec) * time.Second
+	}
+	return 60 * time.Second
 }
 
 // G is the live global flag set, bound by the root command's persistent flags.
@@ -45,7 +59,16 @@ type Factory struct {
 	Globals Globals
 	// transport lets tests inject a fake round tripper.
 	transport http.RoundTripper
+	// discovery counts clients handed out to build callbacks, so a dry-run
+	// preview can disclose that a read-only discovery GET was made.
+	discovery int
+	// orgUID / userUID cache /user/profile lookups for this process.
+	orgUID  string
+	userUID string
 }
+
+// DiscoveryCount reports how many clients the Factory has handed out.
+func (f *Factory) DiscoveryCount() int { return f.discovery }
 
 // New loads config from disk.
 func New() (*Factory, error) {
@@ -120,7 +143,8 @@ func (f *Factory) Client() (*client.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return client.New(client.Options{BaseURL: u, Token: tok, Transport: f.transportOrDefault()})
+	f.discovery++
+	return client.New(client.Options{BaseURL: u, Token: tok, Transport: f.transportOrDefault(), Timeout: Timeout()})
 }
 
 // RedactedToken returns a masked token for dry-run previews.
@@ -132,6 +156,12 @@ func (f *Factory) RedactedToken() string {
 // DryRun renders the preview for a request: server, masked token, method,
 // path, params and body. It never sends anything. A missing profile or server
 // is an error: a preview that omits the target host is misleading.
+//
+// The target organization is deliberately NOT fetched during dry-run (that
+// would be a network call). The preview names the profile and states
+// organizationVerified=false so no one mistakes the preview for a verified
+// authorization context; `auth status --check` is the offline-safe way to see
+// the server-reported current organization.
 func (f *Factory) DryRun(method, path string, params url.Values, body interface{}) (map[string]interface{}, error) {
 	u, err := f.Server()
 	if err != nil {
@@ -146,6 +176,10 @@ func (f *Factory) DryRun(method, path string, params url.Values, body interface{
 	if tok := f.RedactedToken(); tok != "" {
 		out["token"] = tok
 	}
+	if p, err := f.Profile(); err == nil {
+		out["profile"] = p.Name
+		out["organizationVerified"] = false
+	}
 	if len(params) > 0 {
 		out["params"] = params
 	}
@@ -158,4 +192,59 @@ func (f *Factory) DryRun(method, path string, params url.Values, body interface{
 // Success writes a success envelope with the globally selected format and jq.
 func Success(w io.Writer, data interface{}, meta *output.Meta) error {
 	return output.Success(w, output.Format(G.Format), data, meta, G.JQ)
+}
+
+// CurrentOrg returns the uid of the user's current organization as the server
+// reports it (GET /api/v1/user/profile → currentOrganization.uid). It is
+// fetched at most once per process and cached; a dry-run never calls it
+// because it is a network read. Commands that hit endpoints the backend
+// does not auto-scope (ticket count/status, workflow actions) need this.
+func (f *Factory) CurrentOrg(ctx context.Context) (uid string, err error) {
+	if f.orgUID != "" {
+		return f.orgUID, nil
+	}
+	c, err := f.Client()
+	if err != nil {
+		return "", err
+	}
+	resp, err := c.Do(ctx, client.Request{Method: "GET", Path: "/api/v1/user/profile"})
+	if err != nil {
+		return "", err
+	}
+	var u struct {
+		CurrentOrganization *struct {
+			UID string `json:"uid"`
+		} `json:"currentOrganization"`
+	}
+	if err := resp.Data(&u); err != nil {
+		return "", err
+	}
+	if u.CurrentOrganization == nil || u.CurrentOrganization.UID == "" {
+		return "", errs.NewAuthorization(errs.SubtypePermissionDenied, "the user has no current organization; run `bytedesk org switch --org <uid>` first")
+	}
+	f.orgUID = u.CurrentOrganization.UID
+	return f.orgUID, nil
+}
+
+// CurrentUserID returns the uid of the authenticated user (/user/profile → uid).
+func (f *Factory) CurrentUserID(ctx context.Context) (string, error) {
+	if f.userUID != "" {
+		return f.userUID, nil
+	}
+	c, err := f.Client()
+	if err != nil {
+		return "", err
+	}
+	resp, err := c.Do(ctx, client.Request{Method: "GET", Path: "/api/v1/user/profile"})
+	if err != nil {
+		return "", err
+	}
+	var u struct {
+		UID string `json:"uid"`
+	}
+	if err := resp.Data(&u); err != nil {
+		return "", err
+	}
+	f.userUID = u.UID
+	return u.UID, nil
 }

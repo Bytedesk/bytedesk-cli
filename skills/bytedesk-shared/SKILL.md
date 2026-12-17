@@ -97,10 +97,23 @@ server's stable page shape: `content`, `number`, `size`, `totalElements`,
 `totalPages`. Use `--page-all` to collect every page; `meta.truncated` is set
 when `--page-limit` stopped early.
 
+## Updates read-merge-write
+
+For kbase / faq / robot, `update --uid X --set key=value` is **not** a PATCH.
+The backend replaces the whole entity from the request, so the CLI first GETs
+the current object, overlays your `--set` pairs, and POSTs the full result.
+That is why update needs one read even in dry-run. Only top-level keys can be
+set; for nested structures use `bytedesk api` with a full body. Values are
+JSON-typed: `--set published=false` sends `false`, `--set name=Foo` sends a
+string.
+
 ## Rules summary
 
 - Never print, log or echo a token. Use `auth status` to check login.
 - Never pass secrets in argv.
-- Never bypass the code-10 gate without the user's explicit consent.
+- Never bypass the code-10 gate without the user's explicit consent. Show
+  `error.action` verbatim — for `ticket close` it names the exact server
+  action and its label.
 - Prefer a typed command over `bytedesk api`.
 - Unknown exit code or error shape → stop and report, do not guess.
+- Do not invent workflow action keys; they come from `ticket actions`.

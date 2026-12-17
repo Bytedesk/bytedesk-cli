@@ -31,7 +31,9 @@ curl -fsSL https://raw.githubusercontent.com/Bytedesk/bytedesk-cli/main/scripts/
 ```
 
 Pre-built binaries for Linux / macOS / Windows (amd64, arm64) are produced by
-GoReleaser for each tagged release.
+GoReleaser for each tagged release. The script verifies the SHA-256 checksum
+from the release's `checksums.txt` and refuses to install if it does not
+match. Every archive also carries `LICENSE` and `NOTICE` (see License).
 
 ## Quick start
 
@@ -90,8 +92,9 @@ field, so a consumer can never mistake a backend `code:200` for an error.
 
 ### The confirmation gate
 
-Commands that delete, close, change organization, or call a non-GET endpoint
-through `bytedesk api` are `user_required`. Without `--yes` they exit `10`:
+Commands that delete, close/act on tickets, mark everything replied, change
+organization, or call a non-GET endpoint through `bytedesk api` are
+`user_required`. Without `--yes` they exit `10`:
 
 ```json
 { "ok": false, "error": { "type": "confirmation", "subtype": "confirmation_required", "risk": "high", "action": "org leave abc123", "message": "...", "hint": "..." } }
@@ -99,6 +102,12 @@ through `bytedesk api` are `user_required`. Without `--yes` they exit `10`:
 
 Agents: show `action` and `risk` to the user, get explicit consent, then re-run
 the **same** command with `--yes`. Never add `--yes` on your own.
+
+Writes that need a discovery read before they can name their action (e.g.
+`ticket close`, and every `update` that merges) still perform that **read**
+during `--dry-run` so the preview is accurate; the preview reports
+`offline:false` and `discoveryRequests:1` to disclose it. The write itself is
+never sent in dry-run.
 
 See [errs/ERROR_CONTRACT.md](./errs/ERROR_CONTRACT.md) for the full taxonomy.
 
@@ -112,6 +121,13 @@ See [errs/ERROR_CONTRACT.md](./errs/ERROR_CONTRACT.md) for the full taxonomy.
 | `profile add/use/list/remove` | Server × account profiles (non-sensitive) |
 | `config init/set/get/list` | Local settings; secrets are never stored here |
 | `org list` / `org switch` / `org leave` | Organizations |
+| `thread list [--org]` / `get` / `topics` / `topic` · `star` / `mute` / `top` / `hide` | Conversations (reversible settings need no `--yes`) |
+| `message list --thread\|--topic` / `get` / `unread` | Messages (no send) |
+| `ticket list [--org\|--workbench]` / `get` / `stats` / `actions` / `history` / `comment list` · `action --action <key>` · `close` | Tickets (`action`/`close` exit 10 until `--yes`) |
+| `kbase list` / `get` · `create --data` · `update --set k=v` · `delete` | Knowledge bases (delete exits 10) |
+| `faq list [--kb]` / `get` · `create` · `update` · `delete` | FAQs |
+| `robot list` / `get` · `create` / `update` / `delete` · `prompt` / `model` / `kb` | AI robots |
+| `visitor list` / `get` · `update --note` · `tags` · `agent status list` · `queue list/get/stats/queuing` · `unreplied --replied-all` · `workgroup list` | Service operations (`unreplied` exits 10) |
 | `api <METHOD> <path>` | Raw REST call, pinned to the profile server |
 | `schema [command]` | Introspect declared commands, flags and safety |
 | `skill install/list` | Install the embedded Agent Skills |
@@ -150,7 +166,10 @@ bytedesk skill install --agent claude
 
 Skills land in `~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills` or
 `~/.agents/skills`. `bytedesk-shared` carries the output contract, the exit-10
-gate and the host rules; every domain skill says `CRITICAL: read bytedesk-shared first`.
+gate, the host rules and the paging semantics; one skill per domain
+(`bytedesk-thread`, `-message`, `-ticket`, `-kbase`, `-robot`, `-visitor`,
+`-agent`, `-queue`, `-org`) each says `CRITICAL: read bytedesk-shared first`
+and ends with an intent table and an SOP.
 
 ## Environment variables
 
@@ -170,19 +189,29 @@ make quality-gate    # fmt + vet + test
 ```
 
 Requires Go (see `go.mod`). Read [AGENTS.md](./AGENTS.md) before adding a
-command — it explains the SafetySpec, the gate and the output rules.
+command — it explains the SafetySpec, the gate, the output rules and the
+`cmdutil.ReadSpec` helper every read command is built on.
 
 ## Status
 
-**P0 (foundation)** is implemented: auth, profiles, config, org, raw API,
-schema, skills, completion, the output/error contract and the security guard
-rails. Domain commands for thread / message / ticket / kbase / visitor /
-agent / queue / robot follow the plan and are added incrementally; until then
-`bytedesk api` covers any endpoint.
+**P0 (foundation), P1 (read-only domains) and P2 (verified writes) are
+implemented.** 52 commands are declared in the schema. Writes follow the
+declared SafetySpec: reversible settings (`thread star/mute/top/hide`) need
+no confirmation; creates and merged updates are medium-risk; deletes,
+`ticket action/close` and `queue unreplied` are `user_required` and exit 10
+until `--yes`. Updates on kbase/faq/robot **read the object, merge your
+`--set` pairs, then write the whole object**, because the backend's update is
+replace-style and would otherwise reset untouched fields to DTO defaults.
+`ticket close` never invents an action key: it asks the server which close
+action applies and shows it in the gate message.
 
-Not in the first release by design: `message send` (backend endpoint is an
-internal passthrough), PAT login, SSE streaming.
+Not in the first release by design: `message send` (internal passthrough
+endpoint), `ticket update` (replace-style full-object write with a wide
+field set), `agent status set` (status enum not verified server-side), PAT
+login, SSE streaming.
 
 ## License
 
-AGPL-3.0 — see [LICENSE](./LICENSE).
+AGPL-3.0 — see [LICENSE](./LICENSE). Release archives include a [NOTICE](./NOTICE)
+pointing to the Corresponding Source (this repository, at the release tag)
+and listing the third-party components (all Apache-2.0 / MIT / BSD).

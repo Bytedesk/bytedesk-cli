@@ -22,24 +22,18 @@ import (
 // and pretty the full {ok,data,meta} envelope is always emitted.
 func Success(w io.Writer, format Format, data interface{}, meta *Meta, jq string) error {
 	if jq != "" {
-		// gojq only operates on JSON generic types; round-trip typed Go
-		// values (structs, url.Values, ...) so projection works uniformly.
+		// --jq projects: emit the projected value itself, not an envelope, so
+		// the result is pipeable (`--jq '.[0].uid' | xargs`). A single scalar
+		// prints bare; a list honours --format; errors still go to stderr.
 		generic, err := toGeneric(data)
 		if err != nil {
 			return err
 		}
-		var err2 error
-		data, err2 = applyJQ(generic, jq)
-		if err2 != nil {
-			return err2
+		projected, err := applyJQ(generic, jq)
+		if err != nil {
+			return err
 		}
-		// The projection, not the pre-projection input, is what the caller
-		// receives; reflect its size when it is a list.
-		if meta != nil {
-			if rows, ok := data.([]interface{}); ok {
-				meta.Count = len(rows)
-			}
-		}
+		return renderProjected(w, format, projected)
 	}
 
 	switch format {
@@ -51,6 +45,34 @@ func Success(w io.Writer, format Format, data interface{}, meta *Meta, jq string
 		return encodeJSON(w, Envelope{OK: true, Data: data, Meta: meta}, "  ")
 	}
 	return encodeJSON(w, Envelope{OK: true, Data: data, Meta: meta}, "")
+}
+
+// renderProjected prints a --jq result: scalars bare, lists per --format.
+func renderProjected(w io.Writer, format Format, v interface{}) error {
+	switch x := v.(type) {
+	case string:
+		_, err := io.WriteString(w, x+"\n")
+		return err
+	case nil, bool, float64, int:
+		return encodeJSON(w, x, "")
+	case []interface{}:
+		if len(x) == 0 {
+			_, err := io.WriteString(w, "No data\n")
+			return err
+		}
+		switch format {
+		case FormatNDJSON, FormatTable, FormatCSV:
+			return renderRows(w, format, x)
+		case FormatPretty:
+			return encodeJSON(w, x, "  ")
+		}
+		return encodeJSON(w, x, "")
+	default:
+		if format == FormatPretty {
+			return encodeJSON(w, x, "  ")
+		}
+		return encodeJSON(w, x, "")
+	}
 }
 
 // encodeJSON marshals v as one JSON document followed by a newline.

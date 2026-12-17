@@ -133,10 +133,13 @@ func newSwitchCommand() *cobra.Command {
 			if rc, cerr := f.Client(); cerr == nil {
 				if pr, derr := rc.Do(cmd.Context(), client.Request{Method: http.MethodGet, Path: "/api/v1/user/profile"}); derr == nil {
 					var u struct {
-						CurrentOrganization string `json:"currentOrganization"`
+						CurrentOrganization *struct {
+							UID  string `json:"uid"`
+							Name string `json:"name"`
+						} `json:"currentOrganization"`
 					}
-					if uerr := pr.Data(&u); uerr == nil {
-						out["currentOrganization"] = u.CurrentOrganization
+					if uerr := pr.Data(&u); uerr == nil && u.CurrentOrganization != nil {
+						out["currentOrganization"] = map[string]string{"uid": u.CurrentOrganization.UID, "name": u.CurrentOrganization.Name}
 					}
 				}
 			}

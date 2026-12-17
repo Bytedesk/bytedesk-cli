@@ -1,8 +1,8 @@
 #!/bin/sh
 # Install bytedesk-cli from GitHub Releases.
 #   VERSION=v0.1.0 ./install.sh
-#   ./install.sh            # latest release
-#   BINDIR=/usr/local/bin ./install.sh
+#   ./install.sh                       # latest release
+#   BINDIR=$HOME/.local/bin ./install.sh
 set -eu
 
 REPO="Bytedesk/bytedesk-cli"
@@ -22,26 +22,37 @@ case "$os" in
 esac
 
 if [ "$VERSION" = "latest" ]; then
-  VERSION=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
-  [ -n "$VERSION" ] || { echo "could not determine latest version" >&2; exit 1; }
+  VERSION=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
+    | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
+  [ -n "$VERSION" ] || { echo "could not determine latest release" >&2; exit 1; }
 fi
 VERSION=${VERSION#v}
 
+base="https://github.com/$REPO/releases/download/v${VERSION}"
 asset="bytedesk_${VERSION}_${os}_${arch}.tar.gz"
-url="https://github.com/$REPO/releases/download/v${VERSION}/${asset}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-echo "downloading $url"
-curl -fsSL "$url" -o "$tmp/$asset"
-curl -fsSL "${url%.tar.gz}.tar.gz" -o /dev/null 2>/dev/null || true
-tar -xzf "$tmp/$asset" -C "$tmp"
+echo "downloading $base/$asset"
+curl -fsSL "$base/$asset" -o "$tmp/$asset"
 
-if [ -f "$tmp/checksums.txt" ]; then
-  (cd "$tmp" && grep " $asset\$" checksums.txt | sha256sum -c - >/dev/null 2>&1) \
-    || { echo "checksum verification failed" >&2; exit 1; }
+# checksums.txt is a separate release asset, not inside the archive. Verify
+# it always; a missing or mismatching checksum is a hard failure.
+curl -fsSL "$base/checksums.txt" -o "$tmp/checksums.txt" \
+  || { echo "checksums.txt not found for v$VERSION; refusing to install unverified binary" >&2; exit 1; }
+expected=$(grep " $asset\$" "$tmp/checksums.txt" | awk '{print $1}')
+[ -n "$expected" ] || { echo "no checksum entry for $asset" >&2; exit 1; }
+if command -v sha256sum >/dev/null 2>&1; then
+  actual=$(sha256sum "$tmp/$asset" | awk '{print $1}')
+elif command -v shasum >/dev/null 2>&1; then
+  actual=$(shasum -a 256 "$tmp/$asset" | awk '{print $1}')
+else
+  echo "no sha256 tool found (sha256sum or shasum); refusing to install unverified binary" >&2; exit 1
 fi
+[ "$actual" = "$expected" ] || { echo "checksum mismatch: expected $expected got $actual" >&2; exit 1; }
 
+tar -xzf "$tmp/$asset" -C "$tmp"
+[ -f "$tmp/bytedesk" ] || [ -f "$tmp/bytedesk.exe" ] || { echo "binary missing in archive" >&2; exit 1; }
 mkdir -p "$BINDIR"
-install -m 0755 "$tmp/bytedesk" "$BINDIR/bytedesk"
-echo "installed $BINDIR/bytedesk ($VERSION)"
+install -m 0755 "$tmp/bytedesk" "$BINDIR/bytedesk" 2>/dev/null || install -m 0755 "$tmp/bytedesk.exe" "$BINDIR/bytedesk"
+echo "installed $BINDIR/bytedesk ($VERSION, checksum verified)"

@@ -60,7 +60,18 @@ token itself is never printed.`,
 				out["username"] = u.Username
 				out["nickname"] = u.Nickname
 				out["uid"] = u.Uid
-				out["currentOrganization"] = u.CurrentOrganization
+				if u.CurrentOrganization != nil {
+					out["currentOrganization"] = map[string]string{"uid": u.CurrentOrganization.UID, "name": u.CurrentOrganization.Name}
+				} else {
+					out["currentOrganization"] = nil
+				}
+				if roles := u.CurrentRoles; len(roles) > 0 {
+					names := make([]string, 0, len(roles))
+					for _, r := range roles {
+						names = append(names, r.Name)
+					}
+					out["currentRoles"] = names
+				}
 			}
 			return authStatus(cmd.OutOrStdout(), out)
 		},
@@ -74,9 +85,18 @@ func authStatus(w io.Writer, out map[string]interface{}) error {
 }
 
 // userProfile mirrors the fields of /api/v1/user/profile the CLI relies on.
+// currentOrganization is an object on the server (OrganizationResponseSimple),
+// not a uid string; currentRoles is a set of role objects.
 type userProfile struct {
 	Username            string `json:"username"`
 	Nickname            string `json:"nickname"`
 	Uid                 string `json:"uid"`
-	CurrentOrganization string `json:"currentOrganization"`
+	CurrentOrganization *struct {
+		UID  string `json:"uid"`
+		Name string `json:"name"`
+	} `json:"currentOrganization"`
+	CurrentRoles []struct {
+		UID  string `json:"uid"`
+		Name string `json:"name"`
+	} `json:"currentRoles"`
 }
