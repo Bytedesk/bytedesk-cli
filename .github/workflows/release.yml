@@ -1,0 +1,60 @@
+name: Release
+
+# Runs GoReleaser on every v* tag and publishes the archives + checksums.txt
+# as a GitHub Release. Requires the RELEASE_TOKEN secret (a PAT with
+# contents:write); the default GITHUB_TOKEN also works when the repo allows
+# it to create releases.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  goreleaser:
+    name: Build and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history so GoReleaser can derive the changelog from commits.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Verify the tree the tag points at passes CI first
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race ./...
+
+      - name: GoReleaser release
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # A smoke install exactly the way a user would: download the archive we
+      # just published, verify its checksum, run the binary.
+      - name: Smoke-install the published archive
+        run: |
+          set -eu
+          tag="${GITHUB_REF_NAME}"
+          ver="${tag#v}"
+          asset="bytedesk_${ver}_linux_amd64.tar.gz"
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}"
+          tmp=$(mktemp -d)
+          curl -fsSL "$base/$asset" -o "$tmp/$asset"
+          curl -fsSL "$base/checksums.txt" -o "$tmp/checksums.txt"
+          expected=$(grep " $asset\$" "$tmp/checksums.txt" | awk '{print $1}')
+          [ "$(sha256sum "$tmp/$asset" | awk '{print $1}')" = "$expected" ]
+          tar -xzf "$tmp/$asset" -C "$tmp"
+          test -f "$tmp/LICENSE" && test -f "$tmp/NOTICE"
+          "$tmp/bytedesk" version --jq '.version' | grep -q "$ver"
+          echo "release $tag smoke-installed OK"
