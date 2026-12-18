@@ -33,6 +33,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -55,19 +56,46 @@ const liveLayerEnv = "BYTEDESK_TEST_LAYERS"
 // fixed file inside the repository.
 const liveReportEnv = "BYTEDESK_TEST_REPORT"
 
-var liveTransport http.RoundTripper
+// liveRT records every request (method/path/query) so tests can assert on
+// the wire without logging bodies, then forwards to the loopback server
+// through a proxy-less transport.
+type liveRT struct {
+	mu   sync.Mutex
+	hits []routeHit
+	base *http.Transport
+}
+
+var liveTransport *liveRT
 
 func init() {
 	if strings.TrimSpace(os.Getenv(credential.TokenEnv)) == "" {
 		return
 	}
-	// Proxy disabled: a developer's http_proxy must never intercept loopback.
-	liveTransport = &http.Transport{
+	liveTransport = &liveRT{base: &http.Transport{
 		Proxy:                 nil,
 		MaxIdleConns:          8,
 		IdleConnTimeout:       60 * time.Second,
 		ExpectContinueTimeout: time.Second,
-	}
+	}}
+}
+
+func (r *liveRT) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.mu.Lock()
+	r.hits = append(r.hits, routeHit{Method: req.Method, Path: req.URL.Path, RawQuery: req.URL.RawQuery})
+	r.mu.Unlock()
+	return r.base.RoundTrip(req)
+}
+
+func (r *liveRT) reset() {
+	r.mu.Lock()
+	r.hits = nil
+	r.mu.Unlock()
+}
+
+func (r *liveRT) snapshot() []routeHit {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]routeHit(nil), r.hits...)
 }
 
 // live is the shared fixture for one test function.
@@ -89,6 +117,25 @@ func newLive(t *testing.T) *live {
 	}
 	l := &live{t: t, write: os.Getenv(liveEnv) == "1"}
 	return l
+}
+
+// warmUp absorbs the local dev profile's intermittent first-request stall
+// (the backend can block for tens of seconds before answering the first
+// authenticated call). It retries the cheap profile read up to three times
+// and lets the test proceed either way: a persistent stall surfaces as a
+// typed network/timeout failure in the test itself.
+func (l *live) warmUp() {
+	l.t.Helper()
+	for i := 0; i < 3; i++ {
+		res := l.run(nil, "--format", "json", "--timeout", "90", "auth", "status", "--check")
+		if res.code == 0 {
+			return
+		}
+		if res.code != 4 { // network: retry; anything else is a real failure
+			return
+		}
+		l.t.Logf("warm-up: backend stalled (attempt %d), retrying", i+1)
+	}
 }
 
 // probeHealth checks that the backend answers. It uses the lightweight
@@ -154,7 +201,10 @@ func (l *live) run(env map[string]string, args ...string) result {
 	if _, ok := env[credentialTokenEnv]; !ok {
 		env[credentialTokenEnv] = liveToken()
 	}
-	return runCLIT(l.t, env, l.setupProfile, liveTransport, args...)
+	liveTransport.reset()
+	res := runCLIT(l.t, env, l.setupProfile, liveTransport, args...)
+	res.routes = liveTransport.snapshot()
+	return res
 }
 
 func (l *live) setupProfile(t *testing.T) {
@@ -330,6 +380,7 @@ func (l *live) identify() {
 func TestLiveL1AuthStatus(t *testing.T) {
 	l := newLive(t)
 	requireLayer(t, "L1")
+	l.warmUp()
 
 	var out struct {
 		Data struct {
@@ -365,15 +416,22 @@ func TestLiveL1AuthStatus(t *testing.T) {
 func TestLiveL1ApiGetProfile(t *testing.T) {
 	l := newLive(t)
 	requireLayer(t, "L1")
-	data := objOf(l.mustOK(nil, "--format", "json", "api", "GET", "/api/v1/user/profile"))
-	if strOf(data, "uid") == "" {
-		t.Fatal("api GET /user/profile: uid missing")
+	l.warmUp()
+	// `api` emits the backend envelope verbatim: {code, data, message}.
+	raw := objOf(l.mustOK(nil, "--format", "json", "api", "GET", "/api/v1/user/profile"))
+	inner := objOf(raw["data"])
+	if strOf(inner, "uid") == "" {
+		t.Fatal("api GET /user/profile: envelope.data.uid missing")
+	}
+	if _, ok := numOf(raw, "code"); !ok {
+		t.Fatal("api GET: envelope.code missing")
 	}
 }
 
 func TestLiveL1OrgList(t *testing.T) {
 	l := newLive(t)
 	requireLayer(t, "L1")
+	l.warmUp()
 	rows := l.mustRows(nil, "--format", "json", "org", "list")
 	if len(rows) < 1 {
 		t.Fatal("org list: expected at least one organization")
@@ -383,6 +441,7 @@ func TestLiveL1OrgList(t *testing.T) {
 func TestLiveL1ThreadList(t *testing.T) {
 	l := newLive(t)
 	requireLayer(t, "L1")
+	l.warmUp()
 	l.identify()
 	rows := l.mustRows(nil, "--format", "json", "thread", "list")
 	if len(rows) < 1 {
@@ -440,13 +499,21 @@ func TestLiveL1ThreadList(t *testing.T) {
 	}
 	l.mustRows(nil, "--format", "json", "thread", "topics")
 
+	// thread topic returns ONE thread (the current user's inside the topic);
+	// the server answers 404 when the user has none there, which the CLI
+	// surfaces as api/unknown_code 404 — both outcomes are contract-correct.
 	topics := l.mustRows(nil, "--format", "json", "thread", "topics")
 	if len(topics) > 0 {
 		topicUID := strOf(firstRow(topics), "uid")
 		res := l.run(nil, "--format", "json", "thread", "topic", "--topic", topicUID)
-		if res.code != 0 {
+		if res.code == 0 {
+			if uidOf(l.decodeOK(res)) == "" {
+				t.Fatal("thread topic: data must be a thread object with uid")
+			}
+		} else if res.code != 1 || !strings.Contains(res.stderr, `"code":404`) {
 			t.Fatalf("thread topic: exit %d; %s", res.code, errSummary(res))
 		}
+		assertQueryParam(t, res, "/api/v1/thread/query/topic/owner", "topic", topicUID)
 	} else {
 		t.Log("thread topics empty; skipping thread topic --topic")
 	}
@@ -455,6 +522,7 @@ func TestLiveL1ThreadList(t *testing.T) {
 func TestLiveL1Message(t *testing.T) {
 	l := newLive(t)
 	requireLayer(t, "L1")
+	l.warmUp()
 	threads := l.mustRows(nil, "--format", "json", "thread", "list")
 	if len(threads) == 0 {
 		t.Skip("no threads to read messages from")
@@ -468,15 +536,17 @@ func TestLiveL1Message(t *testing.T) {
 			t.Fatal("message get: uid mismatch")
 		}
 	}
-	unread := objOf(l.mustOK(nil, "--format", "json", "message", "unread"))
-	if _, ok := numOf(unread, "count"); !ok {
-		t.Fatalf("message unread: count is not a number")
+	// message unread emits the count as a bare number, not an object.
+	unread := l.mustOK(nil, "--format", "json", "message", "unread")
+	if _, ok := unread.(float64); !ok {
+		t.Fatalf("message unread: data must be a number, got %T", unread)
 	}
 }
 
 func TestLiveL1Ticket(t *testing.T) {
 	l := newLive(t)
 	requireLayer(t, "L1")
+	l.warmUp()
 	l.identify()
 	rows := l.mustRows(nil, "--format", "json", "ticket", "list")
 	l.mustRows(nil, "--format", "json", "ticket", "list", "--org")
@@ -568,6 +638,7 @@ func assertQueryParam(t *testing.T, res result, path, key, want string) {
 func TestLiveL1KbaseFaqRobot(t *testing.T) {
 	l := newLive(t)
 	requireLayer(t, "L1")
+	l.warmUp()
 	kbs := l.mustRows(nil, "--format", "json", "kbase", "list")
 	for _, r := range kbs {
 		m := objOf(r)
@@ -614,6 +685,7 @@ func TestLiveL1KbaseFaqRobot(t *testing.T) {
 func TestLiveL1VisitorAgentQueueWorkgroup(t *testing.T) {
 	l := newLive(t)
 	requireLayer(t, "L1")
+	l.warmUp()
 	l.identify()
 	visitors := l.mustRows(nil, "--format", "json", "visitor", "list")
 	if len(visitors) > 0 {
@@ -622,13 +694,22 @@ func TestLiveL1VisitorAgentQueueWorkgroup(t *testing.T) {
 		if _, ok := got["nickname"]; !ok {
 			t.Fatal("visitor get: nickname missing")
 		}
-		if vid := strOf(v, "visitorUid"); vid != "" {
-			res := l.run(nil, "--format", "json", "visitor", "get", "--org", l.orgUID, "--visitor", vid)
+		var pairUID string
+		for _, r := range visitors {
+			if vid := strOf(objOf(r), "visitorUid"); vid != "" {
+				pairUID = vid
+				break
+			}
+		}
+		if pairUID == "" {
+			t.Log("no visitor row carries visitorUid; pair lookup not exercised")
+		} else {
+			res := l.run(nil, "--format", "json", "visitor", "get", "--org", l.orgUID, "--visitor", pairUID)
 			if res.code != 0 {
 				t.Fatalf("visitor get --org --visitor: exit %d; %s", res.code, errSummary(res))
 			}
 			assertQueryParam(t, res, "/api/v1/visitor/query/visitorUid", "orgUid", l.orgUID)
-			assertQueryParam(t, res, "/api/v1/visitor/query/visitorUid", "visitorUid", vid)
+			assertQueryParam(t, res, "/api/v1/visitor/query/visitorUid", "visitorUid", pairUID)
 		}
 	}
 
@@ -720,6 +801,7 @@ func TestLiveL1Schema(t *testing.T) {
 func TestLiveL4Gates(t *testing.T) {
 	l := newLive(t)
 	requireLayer(t, "L1")
+	l.warmUp()
 	l.identify()
 
 	// org leave / org switch without --yes: exit 10, zero requests.
@@ -740,16 +822,61 @@ func TestLiveL4Gates(t *testing.T) {
 		t.Fatalf("ticket action: param=%q", p)
 	}
 
-	// ticket action / close on a real ticket without --yes: exit 10, no POST.
+	// ticket action / close without --yes on a ticket whose current task is
+	// actionable for this user: exit 10 and no POST. A ticket without an
+	// actionable task is refused earlier (validation/authorization) before
+	// the gate, which is correct; in that case only assert "no POST".
 	tickets := l.mustRows(nil, "--format", "json", "ticket", "list")
-	if len(tickets) == 0 {
-		t.Skip("no tickets for the gate check")
+	gated := false
+	for _, r := range tickets {
+		uid := strOf(objOf(r), "uid")
+		res := l.run(nil, "--format", "json", "ticket", "actions", "--uid", uid)
+		// Some listed tickets have no workflow instance; the server answers
+		// 404 there and the CLI surfaces it as an API error. Skip those.
+		if res.code != 0 {
+			continue
+		}
+		tasks, ok := rowsOf(l.decodeOK(res))
+		if !ok || !hasActionableTask(tasks) {
+			continue
+		}
+		res = l.mustErr(10, "confirmation", nil, "--format", "json", "ticket", "action", "--uid", uid, "--action", firstActionKey(tasks))
+		assertNoMethod(t, res, http.MethodPost)
+		res = l.mustErr(10, "confirmation", nil, "--format", "json", "ticket", "close", "--uid", uid)
+		assertNoMethod(t, res, http.MethodPost)
+		gated = true
+		break
 	}
-	uid := strOf(firstRow(tickets), "uid")
-	res = l.mustErr(10, "confirmation", nil, "--format", "json", "ticket", "action", "--uid", uid, "--action", "close")
-	assertNoMethod(t, res, http.MethodPost)
-	res = l.mustErr(10, "confirmation", nil, "--format", "json", "ticket", "close", "--uid", uid)
-	assertNoMethod(t, res, http.MethodPost)
+	if !gated {
+		// Still prove the gate fires with zero network for a synthetic uid.
+		res = l.mustErr(10, "confirmation", nil, "--format", "json", "ticket", "action", "--uid", "live-no-such-ticket", "--action", "close")
+		assertNoMethod(t, res, http.MethodPost)
+		t.Log("no ticket with an actionable task; ticket close gate not exercised on a real ticket")
+	}
+}
+
+func hasActionableTask(tasks []interface{}) bool {
+	for _, r := range tasks {
+		if m := objOf(r); m["actionable"] == true {
+			if acts, ok := m["actions"].([]interface{}); ok && len(acts) > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func firstActionKey(tasks []interface{}) string {
+	for _, r := range tasks {
+		m := objOf(r)
+		if m["actionable"] != true {
+			continue
+		}
+		if acts, ok := m["actions"].([]interface{}); ok && len(acts) > 0 {
+			return strOf(objOf(acts[0]), "key")
+		}
+	}
+	return "close"
 }
 
 func errParam(res result) string {
@@ -1157,4 +1284,308 @@ func runCLIStdin(t *testing.T, env map[string]string, stdin string, tr http.Roun
 		res.stderr = renderFailure(err)
 	}
 	return res
+}
+
+// ============================================================
+// L2 / L3 — write layers (BYTEDESK_TEST_WRITE=1 only)
+//
+// Every object is created in this run and registered by UID before any
+// update/delete is attempted. Cleanup only ever touches registered UIDs.
+// ============================================================
+
+// testObject is one object created by this run and pending cleanup.
+type testObject struct {
+	kind string // "kbase" | "faq" | "robot"
+	uid  string
+}
+
+var (
+	testObjects   []testObject
+	testObjectsMu sync.Mutex
+)
+
+// register records a created object; cleanup deletes them in LIFO order.
+func (l *live) register(kind, uid string) {
+	l.t.Helper()
+	if uid == "" {
+		l.t.Fatalf("created %s returned an empty uid", kind)
+	}
+	testObjectsMu.Lock()
+	testObjects = append(testObjects, testObject{kind: kind, uid: uid})
+	testObjectsMu.Unlock()
+}
+
+// cleanup deletes every registered object (LIFO so a FAQ goes before its
+// knowledge base). A failed delete is reported with the UID; it is never
+// silently ignored, and nothing outside the registry is touched.
+func (l *live) cleanup() {
+	l.t.Helper()
+	testObjectsMu.Lock()
+	objs := append([]testObject(nil), testObjects...)
+	testObjects = nil
+	testObjectsMu.Unlock()
+	for i := len(objs) - 1; i >= 0; i-- {
+		o := objs[i]
+		res := l.run(nil, "--format", "json", "--yes", o.kind, "delete", "--uid", o.uid)
+		if res.code == 0 {
+			continue
+		}
+		// A 500 whose message says the search index is unreachable is the
+		// documented environment limit (FAQ delete syncs Elasticsearch
+		// first); report the residual UID without failing the test again.
+		var e struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal([]byte(res.stderr), &e)
+		if e.Error.Code == 500 && strings.Contains(e.Error.Message, "Connection refused") {
+			l.t.Logf("cleanup: residual %s %s (search index unreachable; soft delete not performed)", o.kind, o.uid)
+			continue
+		}
+		l.t.Errorf("cleanup: %s delete %s failed: exit %d; %s", o.kind, o.uid, res.code, errSummary(res))
+	}
+}
+
+// mustCreate creates a kbase named name and registers it for cleanup.
+func (l *live) mustCreateKbase(name string) map[string]interface{} {
+	l.t.Helper()
+	body := fmt.Sprintf(`{"name":%q,"orgUid":%q}`, name, l.orgUID)
+	data := objOf(l.mustOK(nil, "--format", "json", "kbase", "create", "--data", body))
+	l.register("kbase", strOf(data, "uid"))
+	return data
+}
+
+// mustCreateFaq creates a FAQ in kbUID and registers it for cleanup.
+func (l *live) mustCreateFaq(kbUID, question, answer string) map[string]interface{} {
+	l.t.Helper()
+	body := fmt.Sprintf(`{"kbUid":%q,"question":%q,"answer":%q}`, kbUID, question, answer)
+	data := objOf(l.mustOK(nil, "--format", "json", "faq", "create", "--data", body))
+	l.register("faq", strOf(data, "uid"))
+	return data
+}
+
+// mustCreateRobot creates a robot named name and registers it for cleanup.
+func (l *live) mustCreateRobot(name string) map[string]interface{} {
+	l.t.Helper()
+	body := fmt.Sprintf(`{"name":%q,"orgUid":%q}`, name, l.orgUID)
+	data := objOf(l.mustOK(nil, "--format", "json", "robot", "create", "--data", body))
+	l.register("robot", strOf(data, "uid"))
+	return data
+}
+
+func testName(prefix string) string {
+	return fmt.Sprintf("bytedesk-cli-test-%s-%d", prefix, time.Now().UnixNano())
+}
+
+// absentFromList reports whether uid is no longer in the list output.
+func (l *live) absentFromList(kind, uid string) bool {
+	l.t.Helper()
+	rows := l.mustRows(nil, "--format", "json", kind, "list", "--page-all", "--page-limit", "5")
+	for _, r := range rows {
+		if strOf(objOf(r), "uid") == uid {
+			return false
+		}
+	}
+	return true
+}
+
+func TestLiveL3KbaseLifecycle(t *testing.T) {
+	l := newLive(t)
+	requireLayer(t, "L3")
+	l.identify()
+	t.Cleanup(l.cleanup)
+
+	created := l.mustCreateKbase(testName("kbase"))
+	uid := strOf(created, "uid")
+
+	got := objOf(l.mustOK(nil, "--format", "json", "kbase", "get", "--uid", uid))
+	if _, ok := got["embeddingProvider"]; !ok {
+		t.Log("kbase get: no embeddingProvider field on a fresh knowledge base")
+	}
+
+	// delete without --yes: exit 10, zero POST.
+	res := l.mustErr(10, "confirmation", nil, "--format", "json", "kbase", "delete", "--uid", uid)
+	assertNoMethod(t, res, http.MethodPost)
+
+	// delete with --yes: exit 0, soft-delete note on stderr, gone from list.
+	res = l.run(nil, "--format", "json", "--yes", "kbase", "delete", "--uid", uid)
+	if res.code != 0 {
+		t.Fatalf("kbase delete --yes: exit %d; %s", res.code, errSummary(res))
+	}
+	if !strings.Contains(res.stderr, "soft delete") {
+		t.Fatalf("kbase delete --yes: stderr must carry the soft-delete note")
+	}
+	if !l.absentFromList("kbase", uid) {
+		t.Fatal("kbase delete --yes: object still listed")
+	}
+	l.unregister("kbase", uid)
+}
+
+// unregister drops an object the test already deleted itself.
+func (l *live) unregister(kind, uid string) {
+	testObjectsMu.Lock()
+	defer testObjectsMu.Unlock()
+	keep := testObjects[:0]
+	for _, o := range testObjects {
+		if o.kind != kind || o.uid != uid {
+			keep = append(keep, o)
+		}
+	}
+	testObjects = keep
+}
+
+func TestLiveL2KbaseUpdateMerge(t *testing.T) {
+	l := newLive(t)
+	requireLayer(t, "L2")
+	l.identify()
+	t.Cleanup(l.cleanup)
+
+	created := l.mustCreateKbase(testName("kbase"))
+	uid := strOf(created, "uid")
+	before := objOf(l.mustOK(nil, "--format", "json", "kbase", "get", "--uid", uid))
+
+	newName := strOf(before, "name") + "-renamed"
+	l.mustOK(nil, "--format", "json", "kbase", "update", "--uid", uid, "--set", "name="+newName)
+	after := objOf(l.mustOK(nil, "--format", "json", "kbase", "get", "--uid", uid))
+	if strOf(after, "name") != newName {
+		t.Fatalf("kbase update: name = %q, want %q", strOf(after, "name"), newName)
+	}
+	// Unmodified fields survive the read-merge-write.
+	for _, k := range []string{"uid", "orgUid", "embeddingProvider", "embeddingModel", "type", "language"} {
+		if bv, ok := before[k]; ok {
+			if av, ok := after[k]; !ok || fmt.Sprint(av) != fmt.Sprint(bv) {
+				t.Fatalf("kbase update: field %s changed from %v to %v", k, bv, av)
+			}
+		}
+	}
+}
+
+func TestLiveL3FaqLifecycle(t *testing.T) {
+	l := newLive(t)
+	requireLayer(t, "L3")
+	l.identify()
+	t.Cleanup(l.cleanup)
+
+	kb := l.mustCreateKbase(testName("kbase"))
+	kbUID := strOf(kb, "uid")
+	created := l.mustCreateFaq(kbUID, testName("faq")+"?", "initial answer")
+	uid := strOf(created, "uid")
+
+	got := objOf(l.mustOK(nil, "--format", "json", "faq", "get", "--uid", uid))
+	if strOf(got, "question") == "" {
+		t.Fatal("faq get: question missing")
+	}
+
+	// update: answer changes, question/kbUid are preserved (merge).
+	l.mustOK(nil, "--format", "json", "faq", "update", "--uid", uid, "--set", "answer=updated answer")
+	got = objOf(l.mustOK(nil, "--format", "json", "faq", "get", "--uid", uid))
+	if strOf(got, "answer") != "updated answer" {
+		t.Fatalf("faq update: answer = %q", strOf(got, "answer"))
+	}
+	if strOf(got, "question") != strOf(created, "question") {
+		t.Fatal("faq update: question changed")
+	}
+	if k := strOf(got, "kbUid"); k != "" && k != kbUID {
+		t.Fatalf("faq update: kbUid = %q, want %q", k, kbUID)
+	}
+
+	res := l.mustErr(10, "confirmation", nil, "--format", "json", "faq", "delete", "--uid", uid)
+	assertNoMethod(t, res, http.MethodPost)
+	res = l.run(nil, "--format", "json", "--yes", "faq", "delete", "--uid", uid)
+	// FAQ delete synchronises the search/vector index first; when that
+	// service is down (local dev without Elasticsearch) the server answers
+	// 500 before deleting. That is an environment limit, not a CLI defect.
+	if res.code != 0 {
+		var e struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal([]byte(res.stderr), &e)
+		if e.Error.Code == 500 && strings.Contains(e.Error.Message, "Connection refused") {
+			t.Skipf("faq delete: search index unreachable (%s); leaving FAQ %s registered for the LIFO cleanup attempt", "connection refused", uid)
+		}
+		t.Fatalf("faq delete --yes: exit %d; %s", res.code, errSummary(res))
+	}
+	if !l.absentFromList("faq", uid) {
+		t.Fatal("faq delete --yes: object still listed")
+	}
+	l.unregister("faq", uid)
+}
+
+// robotState reads back the fields the setters own, following the real
+// response shape (prompt/model nested under llm).
+type robotState struct {
+	name, description, prompt, model, kbUID string
+}
+
+func (l *live) robotState(uid string) robotState {
+	l.t.Helper()
+	d := objOf(l.mustOK(nil, "--format", "json", "robot", "get", "--uid", uid))
+	llm := objOf(d["llm"])
+	return robotState{
+		name:        strOf(d, "name"),
+		description: strOf(d, "description"),
+		prompt:      strOf(llm, "prompt"),
+		model:       strOf(llm, "textModel"),
+		kbUID:       strOf(d, "kbUid"),
+	}
+}
+
+func TestLiveL3RobotLifecycle(t *testing.T) {
+	l := newLive(t)
+	requireLayer(t, "L2")
+	l.identify()
+	t.Cleanup(l.cleanup)
+
+	kb := l.mustCreateKbase(testName("kbase"))
+	kbUID := strOf(kb, "uid")
+	created := l.mustCreateRobot(testName("robot"))
+	uid := strOf(created, "uid")
+
+	got := objOf(l.mustOK(nil, "--format", "json", "robot", "get", "--uid", uid))
+	if strOf(got, "name") == "" {
+		t.Fatal("robot get: name missing")
+	}
+
+	// prompt / model / kb setters: each writes one field, others unchanged.
+	// The server nests prompt and model under data.llm (llm.prompt,
+	// llm.textModel); kbUid is top-level.
+	l.mustOK(nil, "--format", "json", "robot", "prompt", "--uid", uid, "--text", "You are a test robot.")
+	l.mustOK(nil, "--format", "json", "robot", "model", "--uid", uid, "--model", "test-model")
+	l.mustOK(nil, "--format", "json", "robot", "kb", "--uid", uid, "--kb", kbUID)
+	after := l.robotState(uid)
+	if !strings.Contains(after.prompt, "test robot") {
+		t.Fatalf("robot prompt: llm.prompt = %q", after.prompt)
+	}
+	if after.model != "test-model" {
+		t.Fatalf("robot model: llm.textModel = %q", after.model)
+	}
+	if after.kbUID != kbUID {
+		t.Fatalf("robot kb: kbUid = %q, want %q", after.kbUID, kbUID)
+	}
+	if after.name != strOf(created, "name") {
+		t.Fatal("robot setters changed name")
+	}
+
+	// generic update merges too.
+	l.mustOK(nil, "--format", "json", "robot", "update", "--uid", uid, "--set", "description=desc")
+	after = l.robotState(uid)
+	if after.name != strOf(created, "name") || after.model != "test-model" || after.description != "desc" {
+		t.Fatalf("robot update: name/model/description must survive the merge: %+v", after)
+	}
+
+	res := l.mustErr(10, "confirmation", nil, "--format", "json", "robot", "delete", "--uid", uid)
+	assertNoMethod(t, res, http.MethodPost)
+	res = l.run(nil, "--format", "json", "--yes", "robot", "delete", "--uid", uid)
+	if res.code != 0 {
+		t.Fatalf("robot delete --yes: exit %d; %s", res.code, errSummary(res))
+	}
+	if !l.absentFromList("robot", uid) {
+		t.Fatal("robot delete --yes: object still listed")
+	}
+	l.unregister("robot", uid)
 }
