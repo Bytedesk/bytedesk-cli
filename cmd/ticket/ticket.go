@@ -59,9 +59,11 @@ var (
 		Method:     "GET",
 		Endpoint:   "/api/v1/ticket/query/uid",
 		Permission: permRead,
+		// With --thread the server requires orgUid, resolved from /user/profile.
+		NeedsCurrentOrg: true,
 		Flags: []catalog.Flag{
 			{Name: "uid", Type: "string", Description: "ticket uid"},
-			{Name: "thread", Type: "string", Description: "thread uid; switches to /query/thread/uid"},
+			{Name: "thread", Type: "string", Description: "thread uid; switches to /query/thread/uid (resolves orgUid)"},
 		},
 	}
 	statsSpec = cmdutil.ReadSpec{
@@ -238,7 +240,16 @@ func newGetCommand() *cobra.Command {
 			return spec.Run(cmd.Context(), cmd.OutOrStdout(), func(ctx context.Context, f *cmdutil.Factory) (url.Values, error) {
 				q := url.Values{}
 				cmdutil.SetIf(q, "uid", uid)
-				cmdutil.SetIf(q, "threadUid", thread)
+				if thread != "" {
+					// /query/thread/uid asserts orgUid on the server; resolve
+					// the current organization (a read, disclosed in dry-run).
+					org, err := f.CurrentOrg(ctx)
+					if err != nil {
+						return nil, err
+					}
+					q.Set("orgUid", org)
+					q.Set("threadUid", thread)
+				}
 				return q, nil
 			})
 		},

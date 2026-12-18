@@ -123,7 +123,9 @@ func TestRobotSettersPostSingleField(t *testing.T) {
 		path, want string
 	}{
 		{[]string{"robot", "prompt", "--uid", "r1", "--text", "Be brief."}, "/api/v1/robot/update/prompt/text", `"prompt":"Be brief."`},
-		{[]string{"robot", "model", "--uid", "r1", "--model", "gpt-4o"}, "/api/v1/robot/update/model", `"model":"gpt-4o"`},
+		// The server reads the model from llm.textModel; a top-level
+		// "model" is silently ignored (verified against the real backend).
+		{[]string{"robot", "model", "--uid", "r1", "--model", "gpt-4o"}, "/api/v1/robot/update/model", `"llm":{"textModel":"gpt-4o"}`},
 		{[]string{"robot", "kb", "--uid", "r1", "--kb", "kb1"}, "/api/v1/robot/update/kbUid", `"kbUid":"kb1"`},
 	}
 	for _, c := range cases {

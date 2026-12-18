@@ -66,7 +66,7 @@ func TestSchemaSnapshot(t *testing.T) {
 		{"thread.mute", "write", "not_required", "POST", "/api/v1/thread/update/mute", "", false},
 		{"thread.star", "write", "not_required", "POST", "/api/v1/thread/update/star", "", false},
 		{"thread.top", "write", "not_required", "POST", "/api/v1/thread/update/top", "", false},
-		{"thread.topic", "read", "not_required", "GET", "/api/v1/thread/query/topic/owner", "", true},
+		{"thread.topic", "read", "not_required", "GET", "/api/v1/thread/query/topic/owner", "", false},
 		{"thread.topics", "read", "not_required", "GET", "/api/v1/thread/query/topic", "", true},
 		{"ticket.action", "write", "user_required", "POST", "/api/v1/ticket/workflow/action", "TICKET_UPDATE", false},
 		{"ticket.actions", "read", "not_required", "GET", "/api/v1/ticket/workflow/actions", "TICKET_READ", false},

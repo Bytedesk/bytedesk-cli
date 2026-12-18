@@ -145,8 +145,16 @@ func TestTicketGetByUidOrThread(t *testing.T) {
 	}
 	rt = ticketRoutes()
 	res = runCLIRoute(t, withToken(), rt, "ticket", "get", "--thread", "th-9")
-	if res.code != 0 || rt.hits[0].Path != "/api/v1/ticket/query/thread/uid" || !strings.Contains(rt.hits[0].RawQuery, "threadUid=th-9") {
-		t.Fatalf("by thread: exit %d %s", res.code, res.stderr)
+	// --thread resolves orgUid from /user/profile first (the server asserts
+	// it), so the thread lookup is the second hit and carries both params.
+	var threadHit *routeHit
+	for i := range rt.hits {
+		if rt.hits[i].Path == "/api/v1/ticket/query/thread/uid" {
+			threadHit = &rt.hits[i]
+		}
+	}
+	if res.code != 0 || threadHit == nil || !strings.Contains(threadHit.RawQuery, "threadUid=th-9") || !strings.Contains(threadHit.RawQuery, "orgUid=df_org_uid") {
+		t.Fatalf("by thread: exit %d %s hits=%+v", res.code, res.stderr, rt.hits)
 	}
 	if res := runCLIRoute(t, withToken(), ticketRoutes(), "ticket", "get"); res.code != 2 {
 		t.Errorf("no selector must fail: exit %d", res.code)

@@ -6,6 +6,33 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — Real-backend live test suite
+
+- `cmd/live_integration_test.go` (`//go:build live`, excluded from `go test
+  ./...` and CI): read-only (L1), self-created-object write (L2/L3),
+  confirmation-gate-only (L4) and negative (L5) layers against a local
+  backend. A `liveCoverage` manifest maps every `schema` path to a coverage
+  class and is cross-checked against `bytedesk schema`. See `test/live/README.md`.
+
+### Fixed — contract defects only the real backend exposed
+
+- `--format` with an unsupported value was silently rendered as JSON;
+  `output.ParseFormat` was never called. Now a typed `validation` error (exit 2).
+- A missing current profile surfaced as `internal` (exit 5) instead of
+  `config` (exit 3): `core.Config.Current()`'s bare error is now wrapped.
+- `ticket get --thread` omitted `orgUid`, which `/query/thread/uid` asserts
+  on the server (500 `organization uid required`). It now resolves the
+  current organization like `ticket stats` does.
+- `thread topic` was declared as paginated; `/query/topic/owner` returns a
+  single thread (404 when none). Now a single-object read.
+- `robot model --model` sent a top-level `model` the server ignores
+  (`updateModel` reads `llm.textModel` only), so the write silently did
+  nothing. It now sends `{"llm":{"textModel":…}}`.
+- A `204 No Content` success (repeated soft delete) failed as
+  `decoding_failed`; an empty 2xx body is now a success with no data.
+- The soft-delete note was written to `os.Stderr`, bypassing the command's
+  error writer; it now goes through `cmd.ErrOrStderr()`.
+
 ### Added — P0 foundation
 
 - Cobra command tree with `--format json|pretty|table|ndjson|csv`, `--jq`,

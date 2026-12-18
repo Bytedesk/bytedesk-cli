@@ -100,7 +100,13 @@ func (f *Factory) transportOrDefault() http.RoundTripper {
 func (f *Factory) Profile() (*core.Profile, error) {
 	name := f.Globals.Profile
 	if name == "" {
-		return f.Config.Current()
+		// core returns a bare error; wrap it so a missing/invalid current
+		// profile classifies as config (exit 3) instead of internal (exit 5).
+		p, err := f.Config.Current()
+		if err != nil {
+			return nil, errs.NewConfig(errs.SubtypeProfileNotFound, err.Error())
+		}
+		return p, nil
 	}
 	p, ok := f.Config.Profiles[name]
 	if !ok {

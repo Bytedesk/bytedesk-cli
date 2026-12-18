@@ -264,3 +264,34 @@ func TestDataDecodeErrorsAreTyped(t *testing.T) {
 		t.Errorf("raw envelope not preserved: %s", resp.Raw)
 	}
 }
+
+// A 2xx with an empty body (204 No Content, as the backend answers for a
+// repeated soft delete) is a success with nothing to decode, not a decoding
+// failure. Verified against the real backend by the live suite.
+func TestEmpty2xxBodyIsSuccessWithoutData(t *testing.T) {
+	for _, code := range []int{http.StatusNoContent, http.StatusOK} {
+		rt := &fakeRT{responses: []func(*http.Request) *http.Response{func(r *http.Request) *http.Response {
+			return jsonResp(code, "", nil)
+		}}}
+		c := newTestClient(t, rt)
+		resp, err := c.Do(context.Background(), Request{Method: "POST", Path: "/api/v1/x/delete", Body: map[string]string{"uid": "u"}})
+		if err != nil {
+			t.Fatalf("%d: Do returned %v", code, err)
+		}
+		var v map[string]interface{}
+		if err := resp.Data(&v); err != nil {
+			t.Fatalf("%d: Data returned %v", code, err)
+		}
+		if v != nil {
+			t.Fatalf("%d: expected nil data, got %v", code, v)
+		}
+	}
+	// A non-2xx empty body must still be an error.
+	rt := &fakeRT{responses: []func(*http.Request) *http.Response{func(r *http.Request) *http.Response {
+		return jsonResp(http.StatusInternalServerError, "", nil)
+	}}}
+	c := newTestClient(t, rt)
+	if _, err := c.Do(context.Background(), Request{Method: "POST", Path: "/api/v1/x/delete"}); err == nil {
+		t.Fatal("500 with empty body must be an error")
+	}
+}

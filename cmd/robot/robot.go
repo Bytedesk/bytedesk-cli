@@ -93,7 +93,7 @@ func newDeleteCommand() *cobra.Command {
 	var uid string
 	cmd := &cobra.Command{Use: "delete --uid <uid>", Short: "Delete a robot", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return robotCRUD.RunDelete(cmd.Context(), cmd.OutOrStdout(), uid)
+			return robotCRUD.RunDelete(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), uid)
 		}}
 	cmd.Flags().StringVar(&uid, "uid", "", "robot uid")
 	_ = cmd.MarkFlagRequired("uid")
@@ -127,8 +127,16 @@ func newSetterCommand(spec *cmdutil.WriteSpec, name, flag string) *cobra.Command
 				if uid == "" {
 					return nil, "", cmdutil.RequireUID("robot " + name)
 				}
-				field := map[string]string{"prompt": "prompt", "model": "model", "kb": "kbUid"}[name]
-				body := map[string]interface{}{"uid": uid, field: value}
+				// The server reads the model from the nested llm.textModel
+				// (RobotRequest has no top-level model field); prompt and
+				// kbUid are top-level.
+				var body map[string]interface{}
+				switch name {
+				case "model":
+					body = map[string]interface{}{"uid": uid, "llm": map[string]interface{}{"textModel": value}}
+				default:
+					body = map[string]interface{}{"uid": uid, map[string]string{"prompt": "prompt", "kb": "kbUid"}[name]: value}
+				}
 				return body, "robot " + name + " " + uid, nil
 			})
 		},

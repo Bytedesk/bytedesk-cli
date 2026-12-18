@@ -133,7 +133,7 @@ func newDeleteCommand(c cmdutil.CRUDSpecs) *cobra.Command {
 		Short: "Delete a " + c.Noun,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return c.RunDelete(cmd.Context(), cmd.OutOrStdout(), uid)
+			return c.RunDelete(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), uid)
 		},
 	}
 	cmd.Flags().StringVar(&uid, "uid", "", c.Noun+" uid")

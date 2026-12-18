@@ -61,15 +61,16 @@ var (
 		Paginated: true,
 		Flags:     []catalog.Flag{{Name: "page-all", Type: "bool", Description: "fetch every page"}},
 	}
+	// /query/topic/owner answers with ONE ThreadResponse: the current user's
+	// thread inside the given topic (404 when none). It is not a page.
 	topicOwnerSpec = cmdutil.ReadSpec{
 		Path:      "thread.topic",
-		Summary:   "List the current user's topic conversations for one topic",
-		UseWhen:   "You have a topic uid and want that topic's threads for the current agent",
+		Summary:   "Get the current user's conversation inside one topic",
+		UseWhen:   "You have a topic uid and want the current user's thread for it",
 		AvoidWhen: "You want all topic threads; use `thread topics`",
 		Method:    "GET",
 		Endpoint:  "/api/v1/thread/query/topic/owner",
-		Paginated: true,
-		Flags:     []catalog.Flag{{Name: "topic", Type: "string", Required: true, Description: "topic uid (server requires it)"}, {Name: "page-all", Type: "bool", Description: "fetch every page"}},
+		Flags:     []catalog.Flag{{Name: "topic", Type: "string", Required: true, Description: "topic uid (server requires it)"}},
 	}
 	// flagSpecs are the four reversible boolean settings on a thread. They are
 	// idempotent (the server sets the value, it does not toggle) and trivially

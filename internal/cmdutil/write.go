@@ -42,6 +42,9 @@ type WriteSpec struct {
 	Safety   catalog.SafetySpec
 	Flags    []catalog.Flag
 	Examples []string
+	// Stderr, when set, receives the one-line soft-delete note so the note
+	// goes through the command's error writer instead of the process stderr.
+	Stderr io.Writer
 }
 
 // Validate rejects a declaration that would misdescribe the command.
@@ -138,9 +141,13 @@ func (w WriteSpec) Run(ctx context.Context, stdout io.Writer, build Body) error 
 	}
 	// Soft delete is the backend's semantics for every *-delete endpoint the
 	// CLI exposes; mention it once on stderr so stdout stays machine-clean.
-	if w.Safety.Effect == catalog.EffectDestructive && !G.DryRun {
-		fmt.Fprintln(os.Stderr, "note: bytedesk deletes are soft deletes; the object leaves lists but /query/uid still resolves it")
+	// Write through Cobra's error writer, never os.Stderr, so callers (and
+	// tests) that capture the command's streams still see it.
+	if w.Safety.Effect == catalog.EffectDestructive && !G.DryRun && w.Stderr != nil {
+		fmt.Fprintln(w.Stderr, "note: bytedesk deletes are soft deletes; the object leaves lists but /query/uid still resolves it")
 	}
+	// Deliberately no os.Stderr fallback: a caller that captures the command's
+	// streams must see every line the command emits.
 	return output.Success(stdout, output.Format(G.Format), data, metaCount(data), G.JQ)
 }
 
@@ -314,8 +321,9 @@ func (c CRUDSpecs) RunUpdate(ctx context.Context, stdout io.Writer, uid string, 
 // disappears from lists but /query/uid still resolves it (deleted=true).
 // The output says so, because "I deleted it and get still works" is a
 // frequent source of confusion.
-func (c CRUDSpecs) RunDelete(ctx context.Context, stdout io.Writer, uid string) error {
+func (c CRUDSpecs) RunDelete(ctx context.Context, stdout, stderr io.Writer, uid string) error {
 	_, _, del := c.Specs()
+	del.Stderr = stderr
 	if err := del.Run(ctx, stdout, func(ctx context.Context, f *Factory) (interface{}, string, error) {
 		if uid == "" {
 			return nil, "", RequireUID(c.Noun + " delete")

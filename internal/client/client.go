@@ -107,8 +107,15 @@ type Response struct {
 }
 
 // Data decodes the envelope's data field into v.
+//
+// A 2xx response with an empty body (e.g. 204 No Content, which the backend
+// returns for a repeated soft delete) carries no envelope and no data: that
+// is a success with nothing to decode, not a decoding failure.
 func (r *Response) Data(v interface{}) error {
 	if r.Result == nil {
+		if r.StatusCode >= 200 && r.StatusCode < 300 && len(r.Raw) == 0 {
+			return nil
+		}
 		return errs.NewAPI(errs.SubtypeDecodingFailed, "response has no JsonResult envelope")
 	}
 	if len(r.Result.Data) == 0 || string(r.Result.Data) == "null" {
